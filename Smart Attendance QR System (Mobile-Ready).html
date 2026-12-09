@@ -1,0 +1,2660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Smart Attendance QR System</title>
+
+<!-- Tailwind CSS for responsive mobile-first styling -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- External Libraries -->
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- Google Font: Inter -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<style>
+    * {
+        box-sizing: border-box;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+        background: #f1f5f9;
+        color: #1e293b;
+        margin: 0;
+        padding-bottom: env(safe-area-inset-bottom);
+        overflow-x: hidden;
+    }
+
+    /* Prevent iOS Safari auto-zoom on input focus (must be >= 16px) */
+    input, select, textarea {
+        font-size: 16px !important;
+        min-height: 46px;
+    }
+
+    button {
+        min-height: 44px;
+        touch-action: manipulation;
+    }
+
+    /* Critical Mobile Camera Video Fixes for iOS Safari & Android Chrome */
+    #reader, #adminReader {
+        width: 100% !important;
+        max-width: 100% !important;
+        border-radius: 16px;
+        overflow: hidden;
+        background: #0f172a;
+        position: relative;
+        min-height: 260px;
+    }
+
+    #reader video, #adminReader video {
+        width: 100% !important;
+        height: auto !important;
+        max-height: 62vh !important;
+        object-fit: cover !important;
+        border-radius: 16px;
+        display: block !important;
+    }
+
+    /* Hide ugly default html5-qrcode file input / branding elements while keeping scan region clean */
+    #reader img[alt="Info icon"], #adminReader img[alt="Info icon"] {
+        display: none !important;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 999px;
+    }
+
+    /* Safe Area Spacing for Bottom Mobile Nav */
+    .pb-safe-nav {
+        padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+    }
+    .bottom-nav-safe {
+        padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+    }
+
+    /* Print optimization for Student QR Badge */
+    @media print {
+        body * {
+            visibility: hidden;
+        }
+        #printableBadgeArea, #printableBadgeArea * {
+            visibility: visible;
+        }
+        #printableBadgeArea {
+            position: fixed;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: none !important;
+            border: 2px solid #1e293b !important;
+        }
+    }
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+<!-- TOAST / MESSAGE NOTIFICATION BANNER (Replaces native alert()) -->
+<div id="toastContainer" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[92%] max-w-md flex flex-col gap-2 pointer-events-none"></div>
+
+<!-- CUSTOM CONFIRMATION / EDIT MODAL (Replaces native confirm() & prompt()) -->
+<div id="customModal" class="fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 border border-slate-100 transform transition-all">
+        <h3 id="modalTitle" class="text-lg font-bold text-slate-900 mb-2">Confirm Action</h3>
+        <p id="modalBody" class="text-sm text-slate-600 mb-4"></p>
+        <div id="modalExtraContent" class="mb-4 hidden"></div>
+        <div class="flex gap-3 justify-end">
+            <button id="modalCancelBtn" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition">Cancel</button>
+            <button id="modalConfirmBtn" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition">Confirm</button>
+        </div>
+    </div>
+</div>
+
+<!-- STUDENT QR MODAL (Admin View Badge) -->
+<div id="qrPreviewModal" class="fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center border border-slate-100">
+        <div class="flex justify-between items-center mb-3">
+            <span class="text-xs font-bold uppercase tracking-wider text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full">Student QR Badge</span>
+            <button onclick="closeQrPreviewModal()" class="text-slate-400 hover:text-slate-700 p-1 min-h-0">✕</button>
+        </div>
+        <h3 id="modalQrStudentName" class="text-xl font-bold text-slate-900"></h3>
+        <p id="modalQrStudentMeta" class="text-sm text-slate-500 mb-4"></p>
+        <div id="modalQrBox" class="flex justify-center items-center p-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 mx-auto w-fit mb-4"></div>
+        <div class="flex gap-2">
+            <button onclick="downloadCanvasQR('modalQrBox', 'student-badge-qr.png')" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl py-2.5 text-sm transition">⬇ Save Image</button>
+            <button onclick="closeQrPreviewModal()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl py-2.5 text-sm transition">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- ==================== LOGIN SCREEN ==================== -->
+<div id="loginScreen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950">
+    <div class="bg-white w-full max-w-md p-6 sm:p-8 rounded-3xl shadow-2xl border border-slate-100">
+        <div class="text-center mb-6">
+            <div class="w-16 h-16 bg-blue-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg shadow-blue-600/30 text-3xl">
+                📲
+            </div>
+            <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">SMART ATTENDANCE</h1>
+            <p class="text-sm text-slate-500 mt-1">Mobile QR Code Student Attendance System</p>
+        </div>
+
+        <div id="qrLoginNotice" class="hidden mb-4 p-3.5 rounded-xl bg-blue-50 border-l-4 border-blue-600 text-blue-800 text-sm font-medium">
+            📍 Classroom QR link detected! Sign in below to automatically log your attendance.
+        </div>
+
+        <div class="space-y-4">
+            <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Login As</label>
+                <select id="loginRole" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition">
+                    <option value="student">👨‍🎓 Student</option>
+                    <option value="admin">🛡️ Administrator / Teacher</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Student ID / Username</label>
+                <input id="loginID" type="text" autocomplete="username" placeholder="e.g. 2026-0001 or admin" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition">
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Password</label>
+                <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 outline-none transition">
+            </div>
+
+            <button onclick="login()" id="loginSubmitBtn" class="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-3.5 rounded-xl shadow-lg shadow-blue-600/25 transition">
+                SIGN IN
+            </button>
+
+            <button onclick="showRegistration()" class="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold py-3.5 rounded-xl shadow-md transition">
+                CREATE STUDENT ACCOUNT
+            </button>
+        </div>
+
+        <div id="sheetSyncStatusLogin" class="mt-4 text-center text-xs font-medium text-slate-500">
+            🔄 Connecting to Google Sheet database...
+        </div>
+
+        <div class="mt-4 pt-4 border-t border-slate-100 text-center text-xs text-slate-500 space-y-1">
+            <p>Admin Demo: <span class="font-bold text-slate-700">admin</span> / <span class="font-bold text-slate-700">admin123</span></p>
+            <p>Student Demo: <span class="font-bold text-slate-700">2026-0001</span> / <span class="font-bold text-slate-700">123</span></p>
+        </div>
+    </div>
+</div>
+
+<!-- ==================== REGISTRATION SCREEN ==================== -->
+<div id="registrationScreen" class="min-h-screen hidden items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950">
+    <div class="bg-white w-full max-w-md p-6 sm:p-8 rounded-3xl shadow-2xl border border-slate-100">
+        <div class="text-center mb-5">
+            <h1 class="text-2xl font-extrabold text-slate-900">Student Registration</h1>
+            <p class="text-sm text-slate-500 mt-1">Register to get your personal QR badge</p>
+        </div>
+
+        <div class="space-y-3.5">
+            <input id="regName" type="text" placeholder="Full Name (e.g. Maria Clara)" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none">
+            <input id="regID" type="text" placeholder="Student ID (e.g. 2026-0002)" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none">
+
+            <select id="regGrade" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none">
+                <option value="">Select Grade Level</option>
+                <option>Grade 7</option>
+                <option>Grade 8</option>
+                <option>Grade 9</option>
+                <option>Grade 10</option>
+                <option>Grade 11</option>
+                <option>Grade 12</option>
+                <option>College / University</option>
+            </select>
+
+            <input id="regSection" type="text" placeholder="Section (e.g. Rizal)" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none">
+            <input id="regPassword" type="password" placeholder="Create Password" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none">
+
+            <button onclick="registerStudent()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-blue-600/25 transition mt-2">
+                REGISTER ACCOUNT
+            </button>
+
+            <button onclick="backLogin()" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold py-3 rounded-xl transition">
+                BACK TO LOGIN
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- ==================== MAIN APPLICATION ==================== -->
+<div id="application" class="hidden min-h-screen flex flex-col lg:flex-row">
+
+    <!-- MOBILE DRAWER BACKDROP -->
+    <div id="drawerBackdrop" onclick="closeMobileDrawer()" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 hidden lg:hidden transition-opacity"></div>
+
+    <!-- SIDEBAR / SLIDE-OUT MOBILE DRAWER -->
+    <aside id="sidebarDrawer" class="fixed inset-y-0 left-0 z-50 w-72 bg-slate-900 text-white transform -translate-x-full lg:translate-x-0 lg:static lg:inset-auto transition-transform duration-300 ease-in-out flex flex-col h-full lg:min-h-screen shadow-2xl lg:shadow-none">
+        <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <span class="text-2xl">📚</span>
+                <div>
+                    <h2 class="text-base font-extrabold text-sky-400 tracking-wide leading-tight">SMART ATTENDANCE</h2>
+                    <p id="sidebarSchoolName" class="text-[11px] text-slate-400 truncate max-w-[160px]">Smart Academy</p>
+                </div>
+            </div>
+            <button onclick="closeMobileDrawer()" class="lg:hidden text-slate-400 hover:text-white p-2 rounded-lg min-h-0">
+                ✕
+            </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-3 space-y-1">
+            <!-- ADMIN MENU -->
+            <div id="adminMenu" class="space-y-1">
+                <button data-page="dashboard" onclick="showPage('dashboard',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📊</span> Dashboard</button>
+                <button data-page="adminScannerPage" onclick="showPage('adminScannerPage',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📷</span> Scan Student Badge</button>
+                <button data-page="qrAttendance" onclick="showPage('qrAttendance',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📢</span> Broadcast Class QR</button>
+                <button data-page="liveAttendance" onclick="showPage('liveAttendance',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>🔴</span> Live Attendance</button>
+                <button data-page="students" onclick="showPage('students',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>👨‍🎓</span> Student List & QRs</button>
+                <button data-page="classes" onclick="showPage('classes',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>🏫</span> Classes & Sections</button>
+                <button data-page="records" onclick="showPage('records',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📋</span> Daily Records</button>
+                <button data-page="monthly" onclick="showPage('monthly',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📅</span> Monthly Records</button>
+                <button data-page="reports" onclick="showPage('reports',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📈</span> Reports</button>
+                <button data-page="lateStudents" onclick="showPage('lateStudents',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>⏰</span> Late Students</button>
+                <button data-page="notifications" onclick="showPage('notifications',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>🔔</span> Notifications</button>
+                <button data-page="logs" onclick="showPage('logs',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📝</span> Activity Logs</button>
+                <button data-page="settings" onclick="showPage('settings',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>⚙️</span> Settings</button>
+                <button data-page="backup" onclick="showPage('backup',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>💾</span> Backup & Restore</button>
+            </div>
+
+            <!-- STUDENT MENU -->
+            <div id="studentMenu" class="hidden space-y-1">
+                <button data-page="studentHome" onclick="showPage('studentHome',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>🏠</span> My Dashboard</button>
+                <button data-page="scanQR" onclick="showPage('scanQR',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📷</span> Scan Class QR</button>
+                <button data-page="myQR" onclick="showPage('myQR',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📱</span> My QR Badge</button>
+                <button data-page="myRecords" onclick="showPage('myRecords',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>📋</span> My Attendance</button>
+                <button data-page="myNotifications" onclick="showPage('myNotifications',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>🔔</span> Notifications</button>
+                <button data-page="myProfile" onclick="showPage('myProfile',this)" class="nav-btn w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-left text-sm text-slate-300 hover:bg-slate-800 hover:text-white transition"><span>👤</span> My Profile</button>
+            </div>
+        </div>
+
+        <div class="p-4 border-t border-slate-800">
+            <button onclick="logout()" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-3 rounded-xl text-sm transition flex items-center justify-center gap-2">
+                <span>🚪</span> LOGOUT
+            </button>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT AREA -->
+    <div class="flex-1 min-w-0 flex flex-col">
+        <!-- STICKY TOP HEADER -->
+        <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2 shadow-xs">
+            <div class="flex items-center gap-3 min-w-0">
+                <button onclick="openMobileDrawer()" aria-label="Open menu" class="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 min-h-0 flex items-center justify-center">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+                    </svg>
+                </button>
+                <div class="min-w-0">
+                    <h1 id="pageTitle" class="text-lg sm:text-xl font-extrabold text-slate-900 truncate">Dashboard</h1>
+                    <p id="clock" class="text-[11px] sm:text-xs text-slate-500 truncate"></p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <button onclick="syncFromGoogleSheet(true)" title="Sync with Google Sheet" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold border border-emerald-200 min-h-0 flex items-center gap-1">
+                    <span>🔄</span><span class="hidden sm:inline">Sync Sheet</span>
+                </button>
+                <span id="currentUser" class="text-xs sm:text-sm font-bold text-blue-700 bg-blue-50 px-3 py-1.5 rounded-full truncate max-w-[120px] sm:max-w-[200px]"></span>
+            </div>
+        </header>
+
+        <!-- PAGE CONTAINER -->
+        <main class="flex-1 p-4 sm:p-6 pb-safe-nav lg:pb-8 max-w-7xl w-full mx-auto">
+
+            <!-- HTTPS / SECURE CONTEXT WARNING BANNER (Shown automatically if camera APIs are blocked by insecure HTTP/file://) -->
+            <div id="insecureContextBanner" class="hidden mb-4 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-sm shadow-xs">
+                <div class="flex items-start gap-3">
+                    <span class="text-xl shrink-0">⚠️</span>
+                    <div>
+                        <p class="font-bold">Camera Access Notice (Non-HTTPS Connection)</p>
+                        <p class="text-xs sm:text-sm mt-1 text-amber-800">Mobile browsers require <b>HTTPS</b> (or localhost) to stream live camera video. If the live camera doesn't open, use the <b>"📷 Scan from Photo / Camera Capture"</b> button inside the scanner—it works on all phones even without HTTPS!</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ==================== ADMIN DASHBOARD ==================== -->
+            <section id="dashboard" class="page space-y-5">
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100">
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Registered</p>
+                        <h2 id="totalStudents" class="text-2xl sm:text-3xl font-extrabold text-blue-600 mt-1">0</h2>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100">
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Present Today</p>
+                        <h2 id="totalPresent" class="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-1">0</h2>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100">
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Late Today</p>
+                        <h2 id="totalLate" class="text-2xl sm:text-3xl font-extrabold text-amber-600 mt-1">0</h2>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100">
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Absent Today</p>
+                        <h2 id="totalAbsent" class="text-2xl sm:text-3xl font-extrabold text-rose-600 mt-1">0</h2>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100 col-span-2 sm:col-span-1">
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Attendance Rate</p>
+                        <h2 id="attendancePercent" class="text-2xl sm:text-3xl font-extrabold text-indigo-600 mt-1">0%</h2>
+                    </div>
+                </div>
+
+                <!-- Quick Mobile Action Shortcuts for Admin -->
+                <div class="grid grid-cols-2 gap-3 lg:hidden">
+                    <button onclick="showPage('adminScannerPage')" class="bg-blue-600 text-white font-bold p-3.5 rounded-2xl shadow-sm flex items-center justify-center gap-2 text-sm">
+                        <span>📷</span> Scan Student QR
+                    </button>
+                    <button onclick="showPage('qrAttendance')" class="bg-emerald-600 text-white font-bold p-3.5 rounded-2xl shadow-sm flex items-center justify-center gap-2 text-sm">
+                        <span>📢</span> Broadcast Class QR
+                    </button>
+                </div>
+
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <h3 class="text-base font-bold text-slate-800 mb-3">Today's Attendance Summary</h3>
+                    <div class="h-56 sm:h-64 w-full">
+                        <canvas id="attendanceChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <h3 class="text-base font-bold text-slate-800 mb-3">Recent Attendance Logs</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse min-w-[520px]">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                    <th class="p-3 rounded-tl-lg">Student</th>
+                                    <th class="p-3">ID</th>
+                                    <th class="p-3">Date</th>
+                                    <th class="p-3">Time</th>
+                                    <th class="p-3 rounded-tr-lg">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recentActivities" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== ADMIN SCANNER PAGE (MOBILE OPTIMIZED) ==================== -->
+            <section id="adminScannerPage" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100 max-w-lg mx-auto">
+                    <div class="text-center mb-4">
+                        <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">Scan Student ID Badges</h2>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-1">Point your phone's rear camera at a student's personal QR code.</p>
+                    </div>
+
+                    <!-- Camera Selector & Torch Controls -->
+                    <div class="space-y-3 mb-4">
+                        <div class="flex gap-2">
+                            <select id="adminCameraSelect" onchange="switchScannerCamera('admin')" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                                <option value="environment">🎥 Rear Camera (Default)</option>
+                                <option value="user">🤳 Front Camera</option>
+                            </select>
+                            <button id="adminTorchBtn" onclick="toggleTorch('admin')" class="hidden px-3.5 py-2.5 rounded-xl bg-amber-100 text-amber-800 font-bold text-sm shrink-0" title="Toggle Flashlight">
+                                🔦 Flash
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button id="startAdminScanBtn" onclick="startAdminScanner()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5 text-sm">
+                                <span>▶</span> Start Camera
+                            </button>
+                            <button onclick="stopAdminScanner()" class="bg-rose-600 hover:bg-rose-700 text-white font-bold py-3 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5 text-sm">
+                                <span>⏹</span> Stop Camera
+                            </button>
+                        </div>
+
+                        <!-- Native Phone Camera / Photo Upload Fallback (Works everywhere even without HTTPS!) -->
+                        <div class="pt-1">
+                            <input type="file" id="adminQrFileInput" accept="image/*" capture="environment" class="hidden" onchange="scanQrFromFile(event, 'admin')">
+                            <button onclick="document.getElementById('adminQrFileInput').click()" class="w-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-semibold py-3 rounded-xl text-sm flex items-center justify-center gap-2 transition">
+                                <span>📸</span> Take Photo / Upload QR Image
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Live Video Feed Container -->
+                    <div id="adminReader" class="shadow-inner flex items-center justify-center text-slate-400 text-sm">
+                        <span class="p-8 text-center">Camera preview will appear here</span>
+                    </div>
+
+                    <!-- Scan Feedback Banner -->
+                    <div id="adminScanResult" class="mt-4"></div>
+
+                    <!-- Manual ID Quick Check-In Fallback -->
+                    <div class="mt-5 pt-4 border-t border-slate-100">
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Manual ID Check-In</p>
+                        <div class="flex gap-2">
+                            <input id="manualAdminStudentId" type="text" placeholder="Enter Student ID (e.g. 2026-0001)" class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                            <button onclick="manualAdminCheckIn()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 rounded-xl text-sm shrink-0">Check In</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== BROADCAST QR ATTENDANCE ==================== -->
+            <section id="qrAttendance" class="page hidden">
+                <div class="bg-white p-5 sm:p-8 rounded-2xl shadow-xs border border-slate-100 max-w-lg mx-auto text-center">
+                    <h2 class="text-xl font-extrabold text-slate-900">Classroom Attendance QR</h2>
+                    <p class="text-sm text-slate-500 mt-1 mb-4">Students can scan this QR with their phone's normal camera app—it opens the site and logs attendance automatically!</p>
+
+                    <!-- Hosted Website URL Input (Auto-detected, editable for local previews) -->
+                    <div class="text-left mb-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Website Link (Encoded in QR)</label>
+                        <input id="qrBaseUrlInput" type="url" placeholder="https://your-site.netlify.app/" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-mono">
+                        <p id="localUrlHint" class="hidden text-[11px] text-amber-700 mt-1.5 leading-snug">
+                            ⚠️ You are viewing a local/preview file. To let students open this on their phones, upload this HTML file online (e.g. Netlify Drop / GitHub Pages) and paste your <b>https://</b> link above before generating.
+                        </p>
+                    </div>
+
+                    <button onclick="generateAttendanceQR()" class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 py-3.5 rounded-xl shadow-md transition">
+                        ✨ GENERATE NEW CLASS QR
+                    </button>
+
+                    <div id="qrBox" class="my-5 p-6 bg-slate-50 rounded-2xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center min-h-[240px]">
+                        <span class="text-slate-400 text-sm">Tap the button above to generate today's scannable QR link.</span>
+                    </div>
+
+                    <p id="qrExpiry" class="text-xs font-semibold text-slate-500 mb-2"></p>
+                    <p id="qrFullUrlPreview" class="hidden text-[11px] font-mono text-blue-700 bg-blue-50 p-2.5 rounded-xl break-all mb-4 border border-blue-100"></p>
+
+                    <div id="qrShareActions" class="hidden flex flex-col sm:flex-row gap-2.5 justify-center">
+                        <button onclick="downloadCanvasQR('qrBox', 'class-attendance-qr.png')" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2.5 rounded-xl text-sm">
+                            ⬇ Save QR Image
+                        </button>
+                        <button onclick="copyClassQrLink()" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold px-4 py-2.5 rounded-xl text-sm">
+                            🔗 Copy Direct Link
+                        </button>
+                        <button onclick="copyClassQrCode()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-4 py-2.5 rounded-xl text-sm">
+                            📋 Copy Token
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== LIVE ATTENDANCE ==================== -->
+            <section id="liveAttendance" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
+                            <h2 class="text-lg font-extrabold text-slate-900">Live Attendance Feed</h2>
+                        </div>
+                        <span id="liveCountBadge" class="text-xs font-bold bg-blue-50 text-blue-700 px-3 py-1 rounded-full">0 Today</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse min-w-[580px]">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                    <th class="p-3">Name</th>
+                                    <th class="p-3">Student ID</th>
+                                    <th class="p-3">Grade</th>
+                                    <th class="p-3">Section</th>
+                                    <th class="p-3">Time Logged</th>
+                                    <th class="p-3">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="liveTable" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== STUDENT MANAGEMENT ==================== -->
+            <section id="students" class="page hidden space-y-5">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <h3 class="text-base font-extrabold text-slate-900 mb-3">Add New Student Account</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
+                        <input id="newName" placeholder="Student Full Name" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <input id="newID" placeholder="Student ID (e.g. 2026-0005)" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <input id="newGrade" placeholder="Grade Level (e.g. Grade 10)" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <input id="newSection" placeholder="Section (e.g. Einstein)" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <input id="newPassword" placeholder="Password" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                    </div>
+                    <div class="flex flex-wrap gap-2.5">
+                        <button onclick="addStudent()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm">+ ADD STUDENT</button>
+                        <button onclick="exportStudents()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm">⬇ EXPORT CSV</button>
+                    </div>
+                </div>
+
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <h3 class="text-base font-extrabold text-slate-900 mb-3">Registered Students</h3>
+                    <input id="studentSearch" placeholder="🔍 Search student by name or ID..." oninput="renderStudents()" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-slate-50 mb-4">
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse min-w-[620px]">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                    <th class="p-3">Name</th>
+                                    <th class="p-3">ID</th>
+                                    <th class="p-3">Grade</th>
+                                    <th class="p-3">Section</th>
+                                    <th class="p-3">Status</th>
+                                    <th class="p-3">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="studentTable" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== CLASSES & SECTIONS ==================== -->
+            <section id="classes" class="page hidden space-y-5">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <h3 class="text-base font-extrabold text-slate-900 mb-3">Create Class / Section</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                        <input id="classGrade" placeholder="Grade Level" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <input id="classSection" placeholder="Section Name" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <input id="classAdviser" placeholder="Class Adviser" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <input id="classSchedule" placeholder="Schedule (e.g. MWF 8:00 AM)" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                    </div>
+                    <button onclick="addClass()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm">+ CREATE SECTION</button>
+                </div>
+
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100 overflow-x-auto">
+                    <table class="w-full text-left border-collapse min-w-[600px]">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                <th class="p-3">Grade Level</th>
+                                <th class="p-3">Section</th>
+                                <th class="p-3">Enrolled</th>
+                                <th class="p-3">Adviser</th>
+                                <th class="p-3">Schedule</th>
+                                <th class="p-3">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="classTable" class="divide-y divide-slate-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- ==================== DAILY RECORDS ==================== -->
+            <section id="records" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <div class="flex flex-col sm:flex-row gap-3 mb-4">
+                        <input type="date" id="recordDate" onchange="renderRecords()" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <input id="recordSearch" placeholder="🔍 Search student..." oninput="renderRecords()" class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <button onclick="exportAttendance()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm shrink-0">⬇ EXPORT CSV</button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse min-w-[650px]">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                    <th class="p-3">Student</th>
+                                    <th class="p-3">ID</th>
+                                    <th class="p-3">Date</th>
+                                    <th class="p-3">Time</th>
+                                    <th class="p-3">Status</th>
+                                    <th class="p-3">Remarks</th>
+                                    <th class="p-3">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recordTable" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== MONTHLY RECORDS ==================== -->
+            <section id="monthly" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <div class="mb-4">
+                        <label class="block text-xs font-bold uppercase text-slate-400 mb-1">Select Month</label>
+                        <input type="month" id="monthFilter" onchange="renderMonthly()" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse min-w-[550px]">
+                            <thead>
+                                <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                    <th class="p-3">Student Name</th>
+                                    <th class="p-3">ID</th>
+                                    <th class="p-3">Present</th>
+                                    <th class="p-3">Late</th>
+                                    <th class="p-3">Absent</th>
+                                    <th class="p-3">Excused</th>
+                                </tr>
+                            </thead>
+                            <tbody id="monthlyTable" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== REPORTS ==================== -->
+            <section id="reports" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                        <select id="reportType" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                            <option value="daily">Daily Report</option>
+                            <option value="monthly">Monthly Report</option>
+                            <option value="late">Late Students Report</option>
+                        </select>
+                        <input type="date" id="reportDate" class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                        <button onclick="renderReports()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm">GENERATE REPORT</button>
+                    </div>
+                    <div id="reportResults" class="overflow-x-auto"></div>
+                </div>
+            </section>
+
+            <!-- ==================== LATE STUDENTS ==================== -->
+            <section id="lateStudents" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100 overflow-x-auto">
+                    <table class="w-full text-left border-collapse min-w-[480px]">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                <th class="p-3">Name</th>
+                                <th class="p-3">ID</th>
+                                <th class="p-3">Date</th>
+                                <th class="p-3">Time Logged</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lateTable" class="divide-y divide-slate-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- ==================== NOTIFICATIONS ==================== -->
+            <section id="notifications" class="page hidden">
+                <div id="adminNotifications" class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100 space-y-2.5"></div>
+            </section>
+
+            <!-- ==================== ACTIVITY LOGS ==================== -->
+            <section id="logs" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100 overflow-x-auto">
+                    <table class="w-full text-left border-collapse min-w-[520px]">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                <th class="p-3">Date</th>
+                                <th class="p-3">Time</th>
+                                <th class="p-3">Activity</th>
+                                <th class="p-3">User</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logsTable" class="divide-y divide-slate-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- ==================== SETTINGS ==================== -->
+            <section id="settings" class="page hidden space-y-5">
+                <div class="bg-white p-5 sm:p-6 rounded-2xl shadow-xs border border-slate-100 max-w-lg space-y-4">
+                    <h3 class="text-base font-extrabold text-slate-900">Attendance & School Settings</h3>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Present Cutoff Time (HH:MM)</label>
+                        <input type="time" id="presentTime" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Late Cutoff Time (HH:MM)</label>
+                        <input type="time" id="lateTime" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">School Name</label>
+                        <input id="schoolName" placeholder="School Name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                    </div>
+                    <button onclick="saveSettings()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm">SAVE SETTINGS</button>
+                </div>
+
+                <!-- GOOGLE SHEETS DATABASE CONFIGURATION -->
+                <div class="bg-white p-5 sm:p-6 rounded-2xl shadow-xs border border-slate-100 max-w-2xl space-y-4">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                            <h3 class="text-base font-extrabold text-slate-900">📊 Google Sheets Database Sync</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">Connected Sheet ID: <span class="font-mono font-semibold text-slate-700">1LwklVhJFklyf0tEmSHHTfQLt0V8AKPkAz4ztJ4D3Hac</span></p>
+                        </div>
+                        <a href="https://docs.google.com/spreadsheets/d/1LwklVhJFklyf0tEmSHHTfQLt0V8AKPkAz4ztJ4D3Hac/edit" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold border border-emerald-200">
+                            Open Sheet ↗
+                        </a>
+                    </div>
+
+                    <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-100 text-xs text-blue-900 space-y-1.5">
+                        <p class="font-bold">1. Reading Accounts & Logs (Instant):</p>
+                        <p>Make sure your Google Sheet sharing is set to <b>Anyone with the link (Viewer)</b>. Tabs supported: <b>Users</b> (or <b>Sheet1</b>), <b>Attendance</b>, and <b>Logs</b>.</p>
+                        <p class="font-bold pt-1">2. Saving New Accounts, Attendance & Logs Back to Google Sheet:</p>
+                        <p>Paste your deployed Google Apps Script Web App URL below so registrations, check-ins, and system logs write directly to your spreadsheet.</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Google Apps Script Web App URL (For 2-Way Write Sync)</label>
+                        <input id="appsScriptUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 font-mono text-xs sm:text-sm">
+                    </div>
+
+                    <div class="flex flex-wrap gap-2.5">
+                        <button onclick="saveAppsScriptUrl()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm">Save Web App URL</button>
+                        <button onclick="testGoogleSheetConnection()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm">🧪 Test & Verify Save</button>
+                        <button onclick="syncFromGoogleSheet(true)" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm">🔄 Sync Now</button>
+                        <button onclick="toggleAppsScriptGuide()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-4 py-2.5 rounded-xl text-xs sm:text-sm">📄 View Setup Script</button>
+                    </div>
+
+                    <div id="sheetTestResultBox" class="hidden p-3.5 rounded-xl border text-xs space-y-1"></div>
+
+                    <div id="appsScriptGuideBox" class="hidden space-y-2 pt-2 border-t border-slate-100">
+                        <p class="text-xs text-slate-600">In your Google Sheet, click <b>Extensions → Apps Script</b>, paste this complete code (supports both <code>doGet</code> reading and <code>doPost</code> saving), click <b>Deploy → New deployment → Web app</b> (Execute as: <b>Me</b>, Who has access: <b>Anyone</b>), and paste the <code>/exec</code> Web App URL above:</p>
+                        <pre id="appsScriptCodeBlock" class="p-3 rounded-xl bg-slate-900 text-emerald-300 text-[11px] font-mono overflow-x-auto leading-relaxed select-all">function doGet(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  function readTab(names) {
+    var sheet = null;
+    for (var i = 0; i &lt; names.length; i++) {
+      sheet = ss.getSheetByName(names[i]);
+      if (sheet) break;
+    }
+    if (!sheet) sheet = ss.getSheets()[0];
+    if (!sheet || sheet.getLastRow() &lt; 2) return [];
+    var values = sheet.getDataRange().getValues();
+    var headers = values[0].map(function(h) { return String(h).trim(); });
+    var rows = [];
+    for (var r = 1; r &lt; values.length; r++) {
+      var obj = {};
+      for (var c = 0; c &lt; headers.length; c++) {
+        obj[headers[c]] = values[r][c];
+      }
+      rows.push(obj);
+    }
+    return rows;
+  }
+  var result = {
+    ok: true,
+    users: readTab(["Users", "Sheet1"]),
+    attendance: readTab(["Attendance"]),
+    logs: readTab(["Logs"])
+  };
+  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var payload = JSON.parse(e.postData.contents);
+  var action = payload.action;
+  var data = payload.data || {};
+
+  function getOrCreateSheet(name, headers) {
+    var sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+      sheet.appendRow(headers);
+    } else if (sheet.getLastRow() === 0) {
+      sheet.appendRow(headers);
+    }
+    return sheet;
+  }
+
+  if (action === "ping") {
+    var logSheet = getOrCreateSheet("Logs", ["Date", "Time", "Activity", "User"]);
+    logSheet.appendRow([data.date || new Date().toISOString().slice(0, 10), data.time || new Date().toLocaleTimeString(), data.activity || "Connection Test", data.user || "System"]);
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, message: "Saved test log to Google Sheet" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (action === "upsertUser") {
+    var sheet = getOrCreateSheet("Users", ["Name", "ID", "Grade", "Section", "Password", "Active", "Role"]);
+    var rows = sheet.getDataRange().getValues();
+    var updated = false;
+    for (var i = 1; i &lt; rows.length; i++) {
+      if (String(rows[i][1]).trim().toLowerCase() === String(data.id).trim().toLowerCase()) {
+        sheet.getRange(i + 1, 1, 1, 7).setValues([[data.name, data.id, data.grade, data.section, data.password, data.active !== false ? "TRUE" : "FALSE", data.role || "student"]]);
+        updated = true;
+        break;
+      }
+    }
+    if (!updated) {
+      sheet.appendRow([data.name, data.id, data.grade, data.section, data.password, data.active !== false ? "TRUE" : "FALSE", data.role || "student"]);
+    }
+  } else if (action === "deleteUser") {
+    var uSheet = ss.getSheetByName("Users");
+    if (uSheet) {
+      var uRows = uSheet.getDataRange().getValues();
+      for (var j = uRows.length - 1; j &gt;= 1; j--) {
+        if (String(uRows[j][1]).trim().toLowerCase() === String(data.id).trim().toLowerCase()) {
+          uSheet.deleteRow(j + 1);
+        }
+      }
+    }
+  } else if (action === "addAttendance") {
+    var aSheet = getOrCreateSheet("Attendance", ["Student", "StudentID", "Grade", "Section", "Date", "Time", "Status", "Remarks"]);
+    aSheet.appendRow([data.student, data.studentID, data.grade, data.section, data.date, data.time, data.status, data.remarks]);
+  } else if (action === "updateAttendanceStatus") {
+    var attSheet = ss.getSheetByName("Attendance");
+    if (attSheet) {
+      var aRows = attSheet.getDataRange().getValues();
+      for (var k = 1; k &lt; aRows.length; k++) {
+        if (String(aRows[k][1]).trim() === String(data.studentID).trim() &amp;&amp; String(aRows[k][4]).trim() === String(data.date).trim()) {
+          attSheet.getRange(k + 1, 7).setValue(data.status);
+        }
+      }
+    }
+  } else if (action === "addLog") {
+    var lSheet = getOrCreateSheet("Logs", ["Date", "Time", "Activity", "User"]);
+    lSheet.appendRow([data.date, data.time, data.activity, data.user]);
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
+}</pre>
+                        <button onclick="copyAppsScriptCode()" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold px-3.5 py-2 rounded-xl text-xs">📋 Copy Apps Script Code</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== BACKUP & RESTORE ==================== -->
+            <section id="backup" class="page hidden">
+                <div class="bg-white p-5 sm:p-6 rounded-2xl shadow-xs border border-slate-100 max-w-lg space-y-4">
+                    <h3 class="text-base font-extrabold text-slate-900">Backup & Restore Data</h3>
+                    <p class="text-sm text-slate-600">Download a complete JSON backup of students, attendance logs, and settings, or restore from a previous backup file.</p>
+                    <button onclick="backupData()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm">⬇ DOWNLOAD JSON BACKUP</button>
+                    <div class="pt-4 border-t border-slate-100 space-y-3">
+                        <label class="block text-xs font-bold uppercase text-slate-500">Restore from JSON File</label>
+                        <input type="file" id="restoreFile" accept=".json" class="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-700">
+                        <button onclick="restoreData()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-xl text-sm">⬆ RESTORE FROM FILE</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== STUDENT HOME ==================== -->
+            <section id="studentHome" class="page hidden space-y-5">
+                <div class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white p-5 sm:p-6 rounded-2xl shadow-md">
+                    <p class="text-xs uppercase tracking-wider text-blue-100 font-bold">Student Portal</p>
+                    <h2 class="text-xl sm:text-2xl font-extrabold mt-0.5">Welcome, <span id="studentWelcome"></span>!</h2>
+                    <p id="myToday" class="mt-2 inline-block bg-white/15 backdrop-blur-xs px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold"></p>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100 text-center">
+                        <p class="text-[11px] font-bold uppercase text-slate-400">Rate</p>
+                        <h3 id="myPercentage" class="text-xl sm:text-2xl font-extrabold text-blue-600 mt-1">0%</h3>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100 text-center">
+                        <p class="text-[11px] font-bold uppercase text-slate-400">Present</p>
+                        <h3 id="myPresent" class="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-1">0</h3>
+                    </div>
+                    <div class="bg-white p-4 rounded-2xl shadow-xs border border-slate-100 text-center">
+                        <p class="text-[11px] font-bold uppercase text-slate-400">Late</p>
+                        <h3 id="myLate" class="text-xl sm:text-2xl font-extrabold text-amber-600 mt-1">0</h3>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button onclick="showPage('scanQR')" class="bg-blue-600 hover:bg-blue-700 text-white font-bold p-4 rounded-2xl shadow-sm flex items-center justify-center gap-2.5 text-sm">
+                        <span class="text-xl">📷</span> Scan Classroom QR
+                    </button>
+                    <button onclick="showPage('myQR')" class="bg-slate-900 hover:bg-slate-800 text-white font-bold p-4 rounded-2xl shadow-sm flex items-center justify-center gap-2.5 text-sm">
+                        <span class="text-xl">📱</span> Show My QR Badge
+                    </button>
+                </div>
+            </section>
+
+            <!-- ==================== STUDENT PERSONAL QR BADGE ==================== -->
+            <section id="myQR" class="page hidden">
+                <div id="printableBadgeArea" class="bg-white p-6 sm:p-8 rounded-3xl shadow-xs border border-slate-200 max-w-sm mx-auto text-center">
+                    <span class="text-[11px] font-extrabold uppercase tracking-widest text-blue-600 bg-blue-50 px-3 py-1 rounded-full">Official Student Pass</span>
+                    <h2 id="myQRName" class="text-xl font-extrabold text-slate-900 mt-3"></h2>
+                    <p id="myQRID" class="text-xs sm:text-sm text-slate-500 mt-1 mb-5"></p>
+                    <div id="studentQR" class="p-4 bg-slate-50 rounded-2xl border-2 border-dashed border-slate-300 flex items-center justify-center w-fit mx-auto"></div>
+                    <p class="text-xs text-slate-500 mt-4 leading-relaxed">Show this QR code to your teacher's scanner or scan with a phone camera to check in.</p>
+                    <div class="grid grid-cols-2 gap-2.5 mt-5">
+                        <button onclick="downloadCanvasQR('studentQR', 'my-student-qr.png')" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm">⬇ Save QR</button>
+                        <button onclick="window.print()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl text-xs sm:text-sm">🖨 Print</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== STUDENT SCANNER PAGE ==================== -->
+            <section id="scanQR" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100 max-w-lg mx-auto">
+                    <div class="text-center mb-4">
+                        <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">Scan Classroom QR Code</h2>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-1">Point your camera at the QR displayed on your teacher's screen.</p>
+                    </div>
+
+                    <div class="space-y-3 mb-4">
+                        <div class="flex gap-2">
+                            <select id="studentCameraSelect" onchange="switchScannerCamera('student')" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                                <option value="environment">🎥 Rear Camera (Default)</option>
+                                <option value="user">🤳 Front Camera</option>
+                            </select>
+                            <button id="studentTorchBtn" onclick="toggleTorch('student')" class="hidden px-3.5 py-2.5 rounded-xl bg-amber-100 text-amber-800 font-bold text-sm shrink-0">
+                                🔦 Flash
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button onclick="startStudentScanner()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5 text-sm">
+                                <span>▶</span> Start Camera
+                            </button>
+                            <button onclick="stopStudentScanner()" class="bg-rose-600 hover:bg-rose-700 text-white font-bold py-3 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5 text-sm">
+                                <span>⏹</span> Stop Camera
+                            </button>
+                        </div>
+
+                        <div>
+                            <input type="file" id="studentQrFileInput" accept="image/*" capture="environment" class="hidden" onchange="scanQrFromFile(event, 'student')">
+                            <button onclick="document.getElementById('studentQrFileInput').click()" class="w-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-semibold py-3 rounded-xl text-sm flex items-center justify-center gap-2 transition">
+                                <span>📸</span> Take Photo / Upload QR Image
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="reader" class="shadow-inner flex items-center justify-center text-slate-400 text-sm">
+                        <span class="p-8 text-center">Camera preview will appear here</span>
+                    </div>
+
+                    <div id="scanMessage" class="mt-4"></div>
+
+                    <div class="mt-5 pt-4 border-t border-slate-100">
+                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Or Enter Session Code Manually</p>
+                        <div class="flex gap-2">
+                            <input id="manualClassTokenInput" type="text" placeholder="Paste ATTEND:... code or link" class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                            <button onclick="submitManualClassToken()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 rounded-xl text-sm shrink-0">Submit</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== STUDENT RECORDS ==================== -->
+            <section id="myRecords" class="page hidden">
+                <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100 overflow-x-auto">
+                    <table class="w-full text-left border-collapse min-w-[460px]">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                                <th class="p-3">Date</th>
+                                <th class="p-3">Time Logged</th>
+                                <th class="p-3">Status</th>
+                                <th class="p-3">Remarks</th>
+                            </tr>
+                        </thead>
+                        <tbody id="myRecordsTable" class="divide-y divide-slate-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- ==================== STUDENT NOTIFICATIONS ==================== -->
+            <section id="myNotifications" class="page hidden">
+                <div id="studentNotifications" class="bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-100 space-y-2.5"></div>
+            </section>
+
+            <!-- ==================== STUDENT PROFILE ==================== -->
+            <section id="myProfile" class="page hidden">
+                <div class="bg-white p-5 sm:p-6 rounded-2xl shadow-xs border border-slate-100 max-w-md space-y-4">
+                    <h3 class="text-base font-extrabold text-slate-900">My Account Profile</h3>
+                    <p id="profileInfo" class="text-sm font-semibold text-blue-700 bg-blue-50 px-3.5 py-2.5 rounded-xl"></p>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Full Name</label>
+                        <input id="profileName" placeholder="Full Name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                    </div>
+                    <button onclick="updateProfile()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl text-sm">UPDATE PROFILE</button>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- MOBILE BOTTOM QUICK NAVIGATION BAR -->
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 bottom-nav-safe px-2 pt-1.5 shadow-lg">
+        <!-- Admin Bottom Tabs -->
+        <div id="adminBottomTabs" class="grid grid-cols-4 gap-1">
+            <button data-bnav="dashboard" onclick="showPage('dashboard')" class="bnav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 text-[11px] font-bold min-h-0">
+                <span class="text-lg leading-none mb-0.5">📊</span>Home
+            </button>
+            <button data-bnav="adminScannerPage" onclick="showPage('adminScannerPage')" class="bnav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 text-[11px] font-bold min-h-0">
+                <span class="text-lg leading-none mb-0.5">📷</span>Scan
+            </button>
+            <button data-bnav="qrAttendance" onclick="showPage('qrAttendance')" class="bnav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 text-[11px] font-bold min-h-0">
+                <span class="text-lg leading-none mb-0.5">📢</span>Class QR
+            </button>
+            <button data-bnav="records" onclick="showPage('records')" class="bnav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 text-[11px] font-bold min-h-0">
+                <span class="text-lg leading-none mb-0.5">📋</span>Records
+            </button>
+        </div>
+
+        <!-- Student Bottom Tabs -->
+        <div id="studentBottomTabs" class="hidden grid-cols-4 gap-1">
+            <button data-bnav="studentHome" onclick="showPage('studentHome')" class="bnav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 text-[11px] font-bold min-h-0">
+                <span class="text-lg leading-none mb-0.5">🏠</span>Home
+            </button>
+            <button data-bnav="scanQR" onclick="showPage('scanQR')" class="bnav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 text-[11px] font-bold min-h-0">
+                <span class="text-lg leading-none mb-0.5">📷</span>Scan QR
+            </button>
+            <button data-bnav="myQR" onclick="showPage('myQR')" class="bnav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 text-[11px] font-bold min-h-0">
+                <span class="text-lg leading-none mb-0.5">📱</span>My Badge
+            </button>
+            <button data-bnav="myRecords" onclick="showPage('myRecords')" class="bnav-btn flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500 text-[11px] font-bold min-h-0">
+                <span class="text-lg leading-none mb-0.5">📋</span>History
+            </button>
+        </div>
+    </nav>
+</div>
+
+<script>
+"use strict";
+
+/* ==================== GOOGLE SHEETS DATABASE CONFIGURATION ==================== */
+const GOOGLE_SHEET_ID = "1LwklVhJFklyf0tEmSHHTfQLt0V8AKPkAz4ztJ4D3Hac";
+const DEFAULT_APPS_SCRIPT_URL = ""; // Paste your deployed https://script.google.com/macros/s/.../exec URL here to hardcode it
+
+const ADMIN_USERNAME = "admin";
+const ADMIN_PASSWORD = "admin123";
+
+let students = readStore("students", [
+    { name: "John Doe", id: "2026-0001", grade: "Grade 10", section: "Einstein", password: "123", active: true, role: "student" }
+]);
+let adminAccounts = readStore("adminAccounts", [
+    { name: "Administrator", id: ADMIN_USERNAME, password: ADMIN_PASSWORD, active: true, role: "admin" }
+]);
+let attendance = readStore("attendance", []);
+let classes = readStore("classes", []);
+let logs = readStore("logs", []);
+let notifications = readStore("notifications", []);
+let settings = readStore("settings", {
+    presentTime: "07:30",
+    lateTime: "07:45",
+    schoolName: "Smart Academy",
+    appsScriptUrl: DEFAULT_APPS_SCRIPT_URL
+});
+
+let currentUser = null;
+let activeAttendanceToken = "";
+let activeAttendanceUrl = "";
+let pendingAttendToken = "";
+let pendingStudentBadgeId = "";
+let studentScannerObj = null;
+let adminScannerObj = null;
+let studentTorchOn = false;
+let adminTorchOn = false;
+let lastScanTimestamp = 0;
+let lastScannedPayload = "";
+let chartInstance = null;
+
+function readStore(key, fallback) {
+    try {
+        const val = localStorage.getItem(key);
+        return val ? JSON.parse(val) : fallback;
+    } catch (e) {
+        return fallback;
+    }
+}
+
+function saveData() {
+    try {
+        localStorage.setItem("students", JSON.stringify(students));
+        localStorage.setItem("adminAccounts", JSON.stringify(adminAccounts));
+        localStorage.setItem("attendance", JSON.stringify(attendance));
+        localStorage.setItem("classes", JSON.stringify(classes));
+        localStorage.setItem("logs", JSON.stringify(logs));
+        localStorage.setItem("notifications", JSON.stringify(notifications));
+        localStorage.setItem("settings", JSON.stringify(settings));
+    } catch (e) {}
+}
+
+function getAppsScriptUrl() {
+    return (settings.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL || "").trim();
+}
+
+function saveAppsScriptUrl() {
+    const url = val("appsScriptUrlInput");
+    if (url && !/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/i.test(url)) {
+        return showToast("Please enter a valid Google Apps Script Web App URL ending in /exec", "warning");
+    }
+    settings.appsScriptUrl = url;
+    saveData();
+    showToast(url ? "Google Apps Script Web App URL saved!" : "Cleared Web App URL.", "success");
+    if (url) syncFromGoogleSheet(true);
+}
+
+function toggleAppsScriptGuide() {
+    byId("appsScriptGuideBox")?.classList.toggle("hidden");
+}
+
+function copyAppsScriptCode() {
+    const code = byId("appsScriptCodeBlock")?.textContent || "";
+    copyTextFallback(code, "Apps Script code copied! Paste into Extensions → Apps Script.");
+}
+
+/* ==================== GOOGLE SHEETS READ / WRITE / TEST ENGINE ==================== */
+function parseGvizResponse(rawText) {
+    const start = rawText.indexOf("{");
+    const end = rawText.lastIndexOf("}");
+    if (start === -1 || end === -1) return null;
+    const json = JSON.parse(rawText.slice(start, end + 1));
+    if (!json.table || !json.table.rows) return [];
+
+    const cols = (json.table.cols || []).map((c, idx) => (c.label || `col${idx}`).trim().toLowerCase());
+    const rows = json.table.rows.map(r => (r.c || []).map(cell => (cell && cell.v !== null && cell.v !== undefined) ? String(cell.v).trim() : ""));
+
+    let startRow = 0;
+    const hasLabels = cols.some(c => ["name", "id", "student", "studentid", "activity", "date"].includes(c));
+    let headers = cols;
+
+    if (!hasLabels && rows.length > 0) {
+        headers = rows[0].map(h => h.toLowerCase());
+        startRow = 1;
+    }
+
+    const result = [];
+    for (let i = startRow; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row.some(cell => cell !== "")) continue;
+        const obj = {};
+        headers.forEach((h, idx) => {
+            obj[h] = row[idx] || "";
+        });
+        result.push(obj);
+    }
+    return result;
+}
+
+async function fetchSheetTabGviz(sheetNameOrGid, isGid = false) {
+    const param = isGid ? `gid=${encodeURIComponent(sheetNameOrGid)}` : `sheet=${encodeURIComponent(sheetNameOrGid)}`;
+    const url = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/gviz/tq?tqx=out:json&${param}&_=${Date.now()}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Sheet fetch failed");
+    const text = await res.text();
+    return parseGvizResponse(text);
+}
+
+function normalizeUserRow(r) {
+    const keys = Object.keys(r);
+    const pick = (...names) => {
+        for (const n of names) {
+            const found = keys.find(k => k.toLowerCase() === n.toLowerCase());
+            if (found && r[found]) return String(r[found]).trim();
+        }
+        return "";
+    };
+    const vals = Object.values(r).map(v => String(v || "").trim());
+    const name = pick("name", "fullname", "full name", "student", "student name") || vals[0] || "";
+    const id = pick("id", "studentid", "student id", "username", "user id") || vals[1] || "";
+    const grade = pick("grade", "grade level", "year") || vals[2] || "Grade 10";
+    const section = pick("section", "class") || vals[3] || "General";
+    const password = pick("password", "pass", "pin") || vals[4] || "";
+    const activeRaw = pick("active", "status") || vals[5] || "TRUE";
+    const roleRaw = pick("role", "type") || vals[6] || "student";
+
+    if (!id || id.toLowerCase() === "id" || id.toLowerCase() === "student id") return null;
+    return {
+        name: name || id,
+        id,
+        grade,
+        section,
+        password,
+        active: !["false", "0", "disabled", "inactive"].includes(activeRaw.toLowerCase()),
+        role: roleRaw.toLowerCase() === "admin" ? "admin" : "student"
+    };
+}
+
+function normalizeAttendanceRow(r) {
+    const keys = Object.keys(r);
+    const pick = (...names) => {
+        for (const n of names) {
+            const found = keys.find(k => k.toLowerCase() === n.toLowerCase());
+            if (found && r[found]) return String(r[found]).trim();
+        }
+        return "";
+    };
+    const vals = Object.values(r).map(v => String(v || "").trim());
+    const student = pick("student", "name", "student name") || vals[0] || "";
+    const studentID = pick("studentid", "student id", "id") || vals[1] || "";
+    const grade = pick("grade") || vals[2] || "";
+    const section = pick("section") || vals[3] || "";
+    const date = pick("date") || vals[4] || "";
+    const time = pick("time") || vals[5] || "";
+    const status = pick("status") || vals[6] || "Present";
+    const remarks = pick("remarks", "remark") || vals[7] || "";
+
+    if (!studentID || studentID.toLowerCase() === "studentid") return null;
+    return { student, studentID, grade, section, date, time, status, remarks };
+}
+
+function normalizeLogRow(r) {
+    const keys = Object.keys(r);
+    const pick = (...names) => {
+        for (const n of names) {
+            const found = keys.find(k => k.toLowerCase() === n.toLowerCase());
+            if (found && r[found]) return String(r[found]).trim();
+        }
+        return "";
+    };
+    const vals = Object.values(r).map(v => String(v || "").trim());
+    const date = pick("date") || vals[0] || "";
+    const time = pick("time") || vals[1] || "";
+    const activity = pick("activity", "action", "event") || vals[2] || "";
+    const user = pick("user", "actor", "by") || vals[3] || "System";
+
+    if (!activity || activity.toLowerCase() === "activity") return null;
+    return { date, time, activity, user };
+}
+
+async function syncFromGoogleSheet(showNotification = false) {
+    const statusEl = byId("sheetSyncStatusLogin");
+    try {
+        let rawUsers = [];
+        let rawAttendance = [];
+        let rawLogs = [];
+
+        const scriptUrl = getAppsScriptUrl();
+        if (scriptUrl) {
+            try {
+                const res = await fetch(`${scriptUrl}?action=readAll&_=${Date.now()}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.ok) {
+                        rawUsers = data.users || [];
+                        rawAttendance = data.attendance || [];
+                        rawLogs = data.logs || [];
+                    }
+                }
+            } catch (e) {}
+        }
+
+        if (!rawUsers.length) {
+            try {
+                rawUsers = await fetchSheetTabGviz("Users", false);
+            } catch (e) {
+                rawUsers = await fetchSheetTabGviz("0", true);
+            }
+        }
+
+        if (!rawAttendance.length) {
+            try { rawAttendance = await fetchSheetTabGviz("Attendance", false); } catch (e) {}
+        }
+        if (!rawLogs.length) {
+            try { rawLogs = await fetchSheetTabGviz("Logs", false); } catch (e) {}
+        }
+
+        const parsedUsers = (rawUsers || []).map(normalizeUserRow).filter(Boolean);
+        if (parsedUsers.length > 0) {
+            const sheetStudents = parsedUsers.filter(u => u.role !== "admin");
+            const sheetAdmins = parsedUsers.filter(u => u.role === "admin");
+
+            sheetStudents.forEach(su => {
+                const idx = students.findIndex(local => String(local.id).trim().toLowerCase() === su.id.toLowerCase());
+                if (idx >= 0) students[idx] = { ...students[idx], ...su };
+                else students.push(su);
+            });
+
+            sheetAdmins.forEach(sa => {
+                const idx = adminAccounts.findIndex(local => String(local.id).trim().toLowerCase() === sa.id.toLowerCase());
+                if (idx >= 0) adminAccounts[idx] = { ...adminAccounts[idx], ...sa };
+                else adminAccounts.push(sa);
+            });
+        }
+
+        const parsedAttendance = (rawAttendance || []).map(normalizeAttendanceRow).filter(Boolean);
+        if (parsedAttendance.length > 0) {
+            parsedAttendance.forEach(sa => {
+                const exists = attendance.some(local =>
+                    String(local.studentID).trim().toLowerCase() === sa.studentID.toLowerCase() &&
+                    String(local.date).trim() === sa.date
+                );
+                if (!exists) attendance.push(sa);
+            });
+        }
+
+        const parsedLogs = (rawLogs || []).map(normalizeLogRow).filter(Boolean);
+        if (parsedLogs.length > 0) {
+            parsedLogs.forEach(sl => {
+                const exists = logs.some(local =>
+                    local.date === sl.date && local.time === sl.time && local.activity === sl.activity
+                );
+                if (!exists) logs.push(sl);
+            });
+        }
+
+        saveData();
+        if (statusEl) {
+            statusEl.textContent = `✅ Connected to Google Sheet (${students.length} accounts synced)`;
+            statusEl.className = "mt-4 text-center text-xs font-semibold text-emerald-700";
+        }
+        if (showNotification) {
+            showToast(`Synced with Google Sheet (${students.length} accounts, ${attendance.length} records).`, "success");
+        }
+        if (currentUser) {
+            if (currentUser.role === "admin") {
+                renderDashboard();
+                renderStudents();
+                renderLogs();
+            } else {
+                renderStudentHome();
+            }
+        }
+        return true;
+    } catch (err) {
+        if (statusEl) {
+            statusEl.textContent = "⚠️ Google Sheet offline or private — using cached local data";
+            statusEl.className = "mt-4 text-center text-xs font-medium text-amber-700";
+        }
+        if (showNotification) {
+            showToast("Could not reach Google Sheet. Ensure sharing is 'Anyone with link'.", "warning");
+        }
+        return false;
+    }
+}
+
+async function pushToGoogleSheet(action, data) {
+    const scriptUrl = getAppsScriptUrl();
+    if (!scriptUrl) return { sent: false, reason: "no_url" };
+    try {
+        await fetch(scriptUrl, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action, data })
+        });
+        return { sent: true };
+    } catch (e) {
+        return { sent: false, reason: e.message };
+    }
+}
+
+async function testGoogleSheetConnection() {
+    const box = byId("sheetTestResultBox");
+    const scriptUrl = getAppsScriptUrl();
+    if (box) {
+        box.classList.remove("hidden");
+        box.className = "p-3.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-900 text-xs space-y-1";
+        box.innerHTML = `<p class="font-bold">⏳ Running Google Sheet read & write test...</p>`;
+    }
+
+    const readOk = await syncFromGoogleSheet(false);
+    if (!scriptUrl) {
+        if (box) {
+            box.className = "p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs space-y-1";
+            box.innerHTML = `
+                <p class="font-bold">${readOk ? "✅ Read Test Passed" : "❌ Read Test Failed"} • ⚠️ Write URL Not Set</p>
+                <p>Reading from Sheet ID <b>${GOOGLE_SHEET_ID}</b> ${readOk ? "succeeded" : "failed (check 'Anyone with the link' sharing)"}.</p>
+                <p>To save new users, attendance, and logs back to Google Sheets, deploy the Apps Script below and paste the <b>/exec</b> URL above.</p>
+            `;
+        }
+        return;
+    }
+
+    const testActivity = `Connection Test OK (${new Date().toLocaleTimeString()})`;
+    const writeRes = await pushToGoogleSheet("ping", {
+        date: today(),
+        time: timeNow(),
+        activity: testActivity,
+        user: currentUser?.name || "Admin Test"
+    });
+
+    if (writeRes.sent) {
+        await new Promise(r => setTimeout(r, 1500));
+        await syncFromGoogleSheet(false);
+        const verifiedInLogs = logs.some(l => l.activity === testActivity);
+        if (box) {
+            box.className = "p-3.5 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 text-xs space-y-1";
+            box.innerHTML = `
+                <p class="font-bold">✅ Google Sheet Write & Sync Executed!</p>
+                <p>Sent test entry <b>"${escapeHTML(testActivity)}"</b> to your Google Sheet's <b>Logs</b> tab.</p>
+                <p>${verifiedInLogs ? "🎉 Verified: The test row was read back directly from your Google Sheet!" : "Open your Google Sheet → Logs tab to confirm the new row appeared."}</p>
+            `;
+        }
+        showToast("Test data sent to Google Sheet!", "success");
+    } else if (box) {
+        box.className = "p-3.5 rounded-xl border border-rose-300 bg-rose-50 text-rose-900 text-xs space-y-1";
+        box.innerHTML = `<p class="font-bold">❌ Write Test Failed</p><p>${escapeHTML(writeRes.reason || "Check Web App deployment permissions (Anyone).")}</p>`;
+    }
+}
+
+function byId(id) {
+    return document.getElementById(id);
+}
+
+function val(id) {
+    return byId(id)?.value?.trim() || "";
+}
+
+function today() {
+    const d = new Date();
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+}
+
+function timeNow() {
+    return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function escapeHTML(str) {
+    return String(str || "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+}
+
+function getStudent(id) {
+    return students.find(s => String(s.id).trim().toLowerCase() === String(id).trim().toLowerCase());
+}
+
+function logActivity(activity) {
+    const entry = { date: today(), time: timeNow(), activity, user: currentUser?.name || "System" };
+    logs.unshift(entry);
+    logs = logs.slice(0, 300);
+    saveData();
+    pushToGoogleSheet("addLog", entry);
+}
+
+function notify(message, target = "admin", studentID = "") {
+    notifications.unshift({ message, target, studentID, date: today(), time: timeNow() });
+    notifications = notifications.slice(0, 200);
+    saveData();
+}
+
+function showToast(message, type = "info") {
+    const container = byId("toastContainer");
+    if (!container) return;
+    const colors = {
+        success: "bg-emerald-600 text-white border-emerald-700",
+        error: "bg-rose-600 text-white border-rose-700",
+        warning: "bg-amber-500 text-white border-amber-600",
+        info: "bg-slate-900 text-white border-slate-800"
+    };
+    const toast = document.createElement("div");
+    toast.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-xl border text-sm font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 300);
+    }, 3400);
+}
+
+function openCustomModal({ title, body, confirmText = "Confirm", confirmClass = "bg-blue-600 hover:bg-blue-700", extraHTML = "", onConfirm }) {
+    const modal = byId("customModal");
+    if (!modal) return;
+    byId("modalTitle").textContent = title || "Confirm";
+    byId("modalBody").textContent = body || "";
+    const extra = byId("modalExtraContent");
+    if (extraHTML) {
+        extra.innerHTML = extraHTML;
+        extra.classList.remove("hidden");
+    } else {
+        extra.innerHTML = "";
+        extra.classList.add("hidden");
+    }
+    const confirmBtn = byId("modalConfirmBtn");
+    confirmBtn.textContent = confirmText;
+    confirmBtn.className = `px-5 py-2.5 rounded-xl text-white font-semibold text-sm transition ${confirmClass}`;
+
+    const close = () => {
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+    };
+    byId("modalCancelBtn").onclick = close;
+    confirmBtn.onclick = () => {
+        close();
+        if (typeof onConfirm === "function") onConfirm();
+    };
+
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+}
+
+function closeQrPreviewModal() {
+    const modal = byId("qrPreviewModal");
+    if (!modal) return;
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+}
+
+function copyTextFallback(text, successMsg = "Copied to clipboard!") {
+    if (!text) return;
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+        document.execCommand("copy");
+        showToast(successMsg, "success");
+    } catch (e) {
+        showToast("Could not copy text.", "error");
+    }
+    ta.remove();
+}
+
+function downloadCanvasQR(containerId, filename) {
+    const container = byId(containerId);
+    if (!container) return;
+    const canvas = container.querySelector("canvas");
+    const img = container.querySelector("img");
+    let dataUrl = "";
+    if (canvas) {
+        dataUrl = canvas.toDataURL("image/png");
+    } else if (img && img.src) {
+        dataUrl = img.src;
+    }
+    if (!dataUrl) return showToast("Generate a QR code first.", "warning");
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = filename;
+    link.click();
+    showToast("QR image saved!", "success");
+}
+
+function openMobileDrawer() {
+    byId("sidebarDrawer")?.classList.remove("-translate-x-full");
+    byId("drawerBackdrop")?.classList.remove("hidden");
+}
+
+function closeMobileDrawer() {
+    byId("sidebarDrawer")?.classList.add("-translate-x-full");
+    byId("drawerBackdrop")?.classList.add("hidden");
+}
+
+function showRegistration() {
+    byId("loginScreen").classList.add("hidden");
+    byId("registrationScreen").classList.remove("hidden");
+    byId("registrationScreen").classList.add("flex");
+}
+
+function backLogin() {
+    byId("registrationScreen").classList.add("hidden");
+    byId("registrationScreen").classList.remove("flex");
+    byId("loginScreen").classList.remove("hidden");
+}
+
+async function registerStudent() {
+    const name = val("regName"), id = val("regID"), grade = val("regGrade"),
+          section = val("regSection"), password = byId("regPassword").value.trim();
+
+    if (!name || !id || !grade || !section || !password) {
+        return showToast("Please fill out all registration fields.", "error");
+    }
+
+    await syncFromGoogleSheet(false);
+    if (getStudent(id)) {
+        return showToast("Student ID is already registered.", "error");
+    }
+
+    const newUser = { name, id, grade, section, password, active: true, role: "student" };
+    students.push(newUser);
+    saveData();
+    pushToGoogleSheet("upsertUser", newUser);
+    logActivity("Registered student: " + name);
+    showToast("Registration successful! Account synced. Please sign in.", "success");
+
+    ["regName", "regID", "regSection", "regPassword"].forEach(i => byId(i).value = "");
+    byId("regGrade").value = "";
+    backLogin();
+    byId("loginRole").value = "student";
+    byId("loginID").value = id;
+}
+
+async function login() {
+    const role = val("loginRole");
+    const id = val("loginID");
+    const password = byId("loginPassword").value.trim();
+
+    if (!id || !password) {
+        return showToast("Please enter your ID/username and password.", "warning");
+    }
+
+    const loginBtn = byId("loginSubmitBtn");
+    if (loginBtn) {
+        loginBtn.disabled = true;
+        loginBtn.textContent = "CHECKING ACCOUNT...";
+    }
+
+    await syncFromGoogleSheet(false);
+
+    if (loginBtn) {
+        loginBtn.disabled = false;
+        loginBtn.textContent = "SIGN IN";
+    }
+
+    if (role === "admin") {
+        const matchedAdmin = adminAccounts.find(a =>
+            String(a.id).trim().toLowerCase() === id.toLowerCase() &&
+            String(a.password) === password &&
+            a.active !== false
+        );
+        if (!matchedAdmin) {
+            return showToast("Invalid Administrator credentials.", "error");
+        }
+        currentUser = { role: "admin", id: matchedAdmin.id, name: matchedAdmin.name || "Administrator" };
+    } else {
+        const student = getStudent(id);
+        if (!student || String(student.password) !== password) {
+            return showToast("Invalid Student ID or password.", "error");
+        }
+        if (student.active === false) {
+            return showToast("Your student account is disabled.", "error");
+        }
+        currentUser = { role: "student", id: student.id, name: student.name };
+    }
+
+    byId("loginScreen").classList.add("hidden");
+    byId("application").classList.remove("hidden");
+    byId("currentUser").textContent = currentUser.name;
+
+    byId("adminMenu").classList.toggle("hidden", currentUser.role !== "admin");
+    byId("studentMenu").classList.toggle("hidden", currentUser.role !== "student");
+    byId("adminBottomTabs").classList.toggle("hidden", currentUser.role !== "admin");
+    byId("studentBottomTabs").classList.toggle("hidden", currentUser.role !== "student");
+
+    logActivity("User logged in: " + currentUser.name);
+    showPage(currentUser.role === "admin" ? "dashboard" : "studentHome");
+    processPendingQrActionsAfterLogin();
+}
+
+function logout() {
+    stopStudentScanner();
+    stopAdminScanner();
+    closeMobileDrawer();
+    currentUser = null;
+    byId("application").classList.add("hidden");
+    byId("loginScreen").classList.remove("hidden");
+    byId("loginID").value = "";
+    byId("loginPassword").value = "";
+    showToast("Signed out.", "info");
+}
+
+function showPage(pageId, btn) {
+    if (!currentUser) return;
+    closeMobileDrawer();
+    document.querySelectorAll(".page").forEach(p => p.classList.add("hidden"));
+    const page = byId(pageId);
+    if (page) page.classList.remove("hidden");
+
+    document.querySelectorAll(".nav-btn").forEach(b => {
+        b.classList.remove("bg-blue-600", "text-white", "font-bold");
+        b.classList.add("text-slate-300");
+    });
+    const activeSidebarBtn = btn || document.querySelector(`.nav-btn[data-page="${pageId}"]`);
+    if (activeSidebarBtn) {
+        activeSidebarBtn.classList.remove("text-slate-300");
+        activeSidebarBtn.classList.add("bg-blue-600", "text-white", "font-bold");
+    }
+
+    document.querySelectorAll(".bnav-btn").forEach(b => {
+        b.classList.remove("text-blue-600", "bg-blue-50");
+        b.classList.add("text-slate-500");
+    });
+    const activeBottomBtn = document.querySelector(`.bnav-btn[data-bnav="${pageId}"]`);
+    if (activeBottomBtn) {
+        activeBottomBtn.classList.remove("text-slate-500");
+        activeBottomBtn.classList.add("text-blue-600", "bg-blue-50");
+    }
+
+    const titleMap = {
+        dashboard: "Dashboard", adminScannerPage: "Scan Student Badge", qrAttendance: "Broadcast Class QR",
+        liveAttendance: "Live Attendance", students: "Student List & QRs", classes: "Classes & Sections",
+        records: "Daily Records", monthly: "Monthly Records", reports: "Reports",
+        lateStudents: "Late Students", notifications: "Notifications", logs: "Activity Logs",
+        settings: "Settings", backup: "Backup & Restore", studentHome: "My Dashboard",
+        myQR: "My QR Badge", scanQR: "Scan Class QR", myRecords: "My Attendance",
+        myNotifications: "Notifications", myProfile: "My Profile"
+    };
+
+    byId("pageTitle").textContent = titleMap[pageId] || "Smart Attendance";
+
+    if (pageId !== "scanQR") stopStudentScanner();
+    if (pageId !== "adminScannerPage") stopAdminScanner();
+
+    if (pageId === "dashboard") renderDashboard();
+    if (pageId === "qrAttendance") initBroadcastQrUrlField();
+    if (pageId === "students") renderStudents();
+    if (pageId === "classes") renderClasses();
+    if (pageId === "records") renderRecords();
+    if (pageId === "monthly") renderMonthly();
+    if (pageId === "liveAttendance") renderLive();
+    if (pageId === "lateStudents") renderLate();
+    if (pageId === "notifications") renderNotifications();
+    if (pageId === "logs") renderLogs();
+    if (pageId === "studentHome") renderStudentHome();
+    if (pageId === "myQR") renderMyQR();
+    if (pageId === "myRecords") renderMyRecords();
+    if (pageId === "myNotifications") renderStudentNotifications();
+    if (pageId === "myProfile") renderProfile();
+}
+
+function evaluateStatus() {
+    const now = new Date();
+    const curTime = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+    if (curTime <= (settings.presentTime || "07:30")) return "Present";
+    return "Late";
+}
+
+function recordAttendanceForStudent(studentID, remark = "Scanned") {
+    const s = getStudent(studentID);
+    if (!s) throw new Error("Student record not found for ID: " + studentID);
+
+    const alreadyMarked = attendance.some(a => String(a.studentID).trim().toLowerCase() === String(s.id).trim().toLowerCase() && a.date === today());
+    if (alreadyMarked) throw new Error(`${s.name} (${s.id}) has already recorded attendance today!`);
+
+    const status = evaluateStatus();
+    const newRecord = {
+        student: s.name,
+        studentID: s.id,
+        grade: s.grade,
+        section: s.section,
+        date: today(),
+        time: timeNow(),
+        status: status,
+        remarks: remark
+    };
+
+    attendance.unshift(newRecord);
+    saveData();
+    pushToGoogleSheet("addAttendance", newRecord);
+    logActivity(`Attendance logged: ${s.name} (${status})`);
+    notify(`Attendance marked (${status}) for ${s.name}`, "student", s.id);
+    notify(`${s.name} (${s.id}) checked in as ${status}`, "admin", s.id);
+    return { student: s, status };
+}
+
+/* ==================== URL / QR PAYLOAD PARSING & PHONE SCAN HANDLING ==================== */
+function getCleanAppBaseUrl() {
+    const customInput = val("qrBaseUrlInput");
+    if (customInput && /^https?:\/\//i.test(customInput)) {
+        return customInput;
+    }
+    const loc = window.location;
+    if (loc.protocol === "http:" || loc.protocol === "https:") {
+        return loc.origin + loc.pathname;
+    }
+    return "https://your-attendance-app.netlify.app/";
+}
+
+function initBroadcastQrUrlField() {
+    const input = byId("qrBaseUrlInput");
+    const hint = byId("localUrlHint");
+    if (!input) return;
+    const loc = window.location;
+    if (loc.protocol === "http:" || loc.protocol === "https:") {
+        if (!input.value) input.value = loc.origin + loc.pathname;
+        hint?.classList.add("hidden");
+    } else {
+        hint?.classList.remove("hidden");
+    }
+}
+
+function parseQrPayload(rawText) {
+    const clean = String(rawText || "").trim();
+    if (!clean) return { type: "unknown", value: "" };
+
+    try {
+        if (/^https?:\/\//i.test(clean)) {
+            const u = new URL(clean);
+            const attendParam = u.searchParams.get("attend");
+            const studentParam = u.searchParams.get("student");
+            if (attendParam) return { type: "attend", value: attendParam.trim() };
+            if (studentParam) return { type: "student", value: studentParam.trim() };
+        }
+    } catch (e) {}
+
+    if (clean.startsWith("ATTEND:")) return { type: "attend", value: clean };
+    if (clean.startsWith("STUDENT:")) return { type: "student", value: clean.replace("STUDENT:", "").trim() };
+    return { type: "raw", value: clean };
+}
+
+function isValidClassAttendToken(token) {
+    if (!token) return false;
+    if (activeAttendanceToken && token === activeAttendanceToken) return true;
+    const parts = token.split(":");
+    return parts.length >= 3 && parts[0] === "ATTEND" && parts[1] === today();
+}
+
+function handleUrlParamsOnLoad() {
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const attendParam = params.get("attend");
+        const studentParam = params.get("student");
+
+        if (attendParam) {
+            pendingAttendToken = attendParam.trim();
+            sessionStorage.setItem("pendingAttendToken", pendingAttendToken);
+            byId("qrLoginNotice")?.classList.remove("hidden");
+            byId("loginRole").value = "student";
+        } else if (studentParam) {
+            pendingStudentBadgeId = studentParam.trim();
+            sessionStorage.setItem("pendingStudentBadgeId", pendingStudentBadgeId);
+            const notice = byId("qrLoginNotice");
+            if (notice) {
+                notice.textContent = `🪪 Student Badge (${pendingStudentBadgeId}) detected! Sign in as Admin to log check-in, or sign in as Student.`;
+                notice.classList.remove("hidden");
+            }
+        }
+    } catch (e) {}
+}
+
+function processPendingQrActionsAfterLogin() {
+    if (!currentUser) return;
+
+    if (pendingAttendToken && currentUser.role === "student") {
+        const token = pendingAttendToken;
+        pendingAttendToken = "";
+        sessionStorage.removeItem("pendingAttendToken");
+
+        if (isValidClassAttendToken(token)) {
+            try {
+                const res = recordAttendanceForStudent(currentUser.id, "Phone Camera Link Scan");
+                showToast(`✅ Attendance Recorded: ${res.status}!`, "success");
+                renderStudentHome();
+            } catch (err) {
+                showToast(err.message, "warning");
+            }
+        } else {
+            showToast("That QR attendance link has expired or is from another day.", "error");
+        }
+    } else if (pendingStudentBadgeId && currentUser.role === "admin") {
+        const sid = pendingStudentBadgeId;
+        pendingStudentBadgeId = "";
+        sessionStorage.removeItem("pendingStudentBadgeId");
+
+        try {
+            const res = recordAttendanceForStudent(sid, "Phone Badge Link Scan");
+            showToast(`✅ Checked in ${res.student.name} (${res.status})!`, "success");
+            renderDashboard();
+        } catch (err) {
+            showToast(err.message, "warning");
+        }
+    }
+}
+
+/* ==================== BROADCAST QR GENERATION & SHARE ==================== */
+function generateAttendanceQR() {
+    const baseUrl = getCleanAppBaseUrl();
+    const separator = baseUrl.includes("?") ? "&" : "?";
+    activeAttendanceToken = "ATTEND:" + today() + ":" + Math.random().toString(36).substring(2, 9).toUpperCase();
+    activeAttendanceUrl = `${baseUrl}${separator}attend=${encodeURIComponent(activeAttendanceToken)}`;
+
+    const box = byId("qrBox");
+    box.innerHTML = "";
+    new QRCode(box, {
+        text: activeAttendanceUrl,
+        width: 210,
+        height: 210,
+        correctLevel: QRCode.CorrectLevel.M
+    });
+
+    byId("qrExpiry").textContent = `Active Session Token: ${activeAttendanceToken} (${today()})`;
+    const preview = byId("qrFullUrlPreview");
+    if (preview) {
+        preview.textContent = activeAttendanceUrl;
+        preview.classList.remove("hidden");
+    }
+    byId("qrShareActions")?.classList.remove("hidden");
+    showToast("New scannable Classroom QR generated!", "success");
+}
+
+function copyClassQrLink() {
+    copyTextFallback(activeAttendanceUrl, "Direct attendance link copied!");
+}
+
+function copyClassQrCode() {
+    copyTextFallback(activeAttendanceToken, "Session token copied!");
+}
+
+/* ==================== MOBILE QR SCANNER ENGINE (STUDENT & ADMIN) ==================== */
+function triggerScanFeedback() {
+    try {
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    } catch (e) {}
+}
+
+function getDynamicQrBoxSize(viewfinderWidth, viewfinderHeight) {
+    const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+    const size = Math.max(180, Math.min(300, Math.floor(minEdge * 0.72)));
+    return { width: size, height: size };
+}
+
+async function populateDeviceCameras(selectId) {
+    const select = byId(selectId);
+    if (!select || typeof Html5Qrcode === "undefined") return;
+    try {
+        const devices = await Html5Qrcode.getCameras();
+        if (devices && devices.length > 0) {
+            const prevVal = select.value;
+            select.innerHTML = `<option value="environment">🎥 Rear Camera (Auto)</option><option value="user">🤳 Front Camera</option>`;
+            devices.forEach((cam, idx) => {
+                const opt = document.createElement("option");
+                opt.value = cam.id;
+                opt.textContent = `📷 ${cam.label || `Camera ${idx + 1}`}`;
+                select.appendChild(opt);
+            });
+            if ([...select.options].some(o => o.value === prevVal)) {
+                select.value = prevVal;
+            }
+        }
+    } catch (e) {}
+}
+
+function updateTorchButtonVisibility(mode, scannerInstance) {
+    const btn = byId(mode === "admin" ? "adminTorchBtn" : "studentTorchBtn");
+    if (!btn || !scannerInstance) return;
+    try {
+        const caps = scannerInstance.getRunningTrackCameraCapabilities?.();
+        if (caps && caps.torchFeature && caps.torchFeature().isSupported()) {
+            btn.classList.remove("hidden");
+        } else {
+            btn.classList.add("hidden");
+        }
+    } catch (e) {
+        btn.classList.add("hidden");
+    }
+}
+
+async function toggleTorch(mode) {
+    const scanner = mode === "admin" ? adminScannerObj : studentScannerObj;
+    const btn = byId(mode === "admin" ? "adminTorchBtn" : "studentTorchBtn");
+    if (!scanner) return;
+    try {
+        const caps = scanner.getRunningTrackCameraCapabilities?.();
+        const torch = caps?.torchFeature?.();
+        if (!torch || !torch.isSupported()) {
+            return showToast("Flashlight not supported on this camera.", "warning");
+        }
+        const nextState = mode === "admin" ? !adminTorchOn : !studentTorchOn;
+        await torch.apply(nextState);
+        if (mode === "admin") adminTorchOn = nextState;
+        else studentTorchOn = nextState;
+        if (btn) btn.textContent = nextState ? "🔦 Flash ON" : "🔦 Flash";
+    } catch (e) {
+        showToast("Could not toggle flashlight.", "error");
+    }
+}
+
+async function switchScannerCamera(mode) {
+    if (mode === "admin" && adminScannerObj?.isScanning) {
+        await startAdminScanner();
+    } else if (mode === "student" && studentScannerObj?.isScanning) {
+        await startStudentScanner();
+    }
+}
+
+function handleDecodedAdminPayload(decodedText) {
+    const now = Date.now();
+    if (decodedText === lastScannedPayload && now - lastScanTimestamp < 2500) return;
+    lastScannedPayload = decodedText;
+    lastScanTimestamp = now;
+
+    const parsed = parseQrPayload(decodedText);
+    const cleanID = parsed.type === "student" || parsed.type === "raw" ? parsed.value : decodedText.trim();
+
+    try {
+        const res = recordAttendanceForStudent(cleanID, "Badge QR Scanned");
+        triggerScanFeedback();
+        byId("adminScanResult").innerHTML = `
+            <div class="p-3.5 rounded-2xl bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-sm text-center">
+                ✅ Marked ${escapeHTML(res.status)}: ${escapeHTML(res.student.name)} (${escapeHTML(res.student.id)})
+            </div>`;
+        showToast(`Marked ${res.status}: ${res.student.name}`, "success");
+    } catch (err) {
+        byId("adminScanResult").innerHTML = `
+            <div class="p-3.5 rounded-2xl bg-rose-100 border border-rose-300 text-rose-900 font-bold text-sm text-center">
+                ⚠️ ${escapeHTML(err.message)}
+            </div>`;
+        showToast(err.message, "warning");
+    }
+}
+
+function handleDecodedStudentPayload(decodedText) {
+    const now = Date.now();
+    if (decodedText === lastScannedPayload && now - lastScanTimestamp < 2500) return;
+    lastScannedPayload = decodedText;
+    lastScanTimestamp = now;
+
+    const parsed = parseQrPayload(decodedText);
+    const token = parsed.type === "attend" ? parsed.value : decodedText.trim();
+
+    if (!isValidClassAttendToken(token)) {
+        byId("scanMessage").innerHTML = `
+            <div class="p-3.5 rounded-2xl bg-rose-100 border border-rose-300 text-rose-900 font-bold text-sm text-center">
+                ❌ Invalid or Expired Classroom QR Code
+            </div>`;
+        return;
+    }
+
+    try {
+        const res = recordAttendanceForStudent(currentUser.id, "Mobile QR Scan");
+        triggerScanFeedback();
+        byId("scanMessage").innerHTML = `
+            <div class="p-3.5 rounded-2xl bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-sm text-center">
+                ✅ Attendance Recorded: ${escapeHTML(res.status)} at ${timeNow()}
+            </div>`;
+        showToast(`Attendance Recorded: ${res.status}!`, "success");
+        stopStudentScanner();
+    } catch (err) {
+        byId("scanMessage").innerHTML = `
+            <div class="p-3.5 rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 font-bold text-sm text-center">
+                ⚠️ ${escapeHTML(err.message)}
+            </div>`;
+        showToast(err.message, "warning");
+    }
+}
+
+async function startAdminScanner() {
+    if (typeof Html5Qrcode === "undefined") {
+        return showToast("QR Scanner library failed to load.", "error");
+    }
+    await stopAdminScanner();
+    byId("adminReader").innerHTML = "";
+    adminScannerObj = new Html5Qrcode("adminReader");
+
+    const selectedCam = val("adminCameraSelect") || "environment";
+    const cameraConfig = (selectedCam === "environment" || selectedCam === "user")
+        ? { facingMode: selectedCam }
+        : { deviceId: { exact: selectedCam } };
+
+    try {
+        await adminScannerObj.start(
+            cameraConfig,
+            { fps: 12, qrbox: getDynamicQrBoxSize, aspectRatio: 1.0 },
+            handleDecodedAdminPayload,
+            () => {}
+        );
+        await populateDeviceCameras("adminCameraSelect");
+        updateTorchButtonVisibility("admin", adminScannerObj);
+    } catch (err) {
+        showToast("Camera could not start. Allow camera permissions or use 'Take Photo / Upload QR Image'.", "error");
+    }
+}
+
+async function stopAdminScanner() {
+    adminTorchOn = false;
+    byId("adminTorchBtn")?.classList.add("hidden");
+    if (adminScannerObj) {
+        try {
+            if (adminScannerObj.isScanning) await adminScannerObj.stop();
+            await adminScannerObj.clear();
+        } catch (e) {}
+        adminScannerObj = null;
+    }
+}
+
+async function startStudentScanner() {
+    if (typeof Html5Qrcode === "undefined") {
+        return showToast("QR Scanner library failed to load.", "error");
+    }
+    await stopStudentScanner();
+    byId("reader").innerHTML = "";
+    studentScannerObj = new Html5Qrcode("reader");
+
+    const selectedCam = val("studentCameraSelect") || "environment";
+    const cameraConfig = (selectedCam === "environment" || selectedCam === "user")
+        ? { facingMode: selectedCam }
+        : { deviceId: { exact: selectedCam } };
+
+    try {
+        await studentScannerObj.start(
+            cameraConfig,
+            { fps: 12, qrbox: getDynamicQrBoxSize, aspectRatio: 1.0 },
+            handleDecodedStudentPayload,
+            () => {}
+        );
+        await populateDeviceCameras("studentCameraSelect");
+        updateTorchButtonVisibility("student", studentScannerObj);
+    } catch (err) {
+        showToast("Camera could not start. Allow camera permissions or use 'Take Photo / Upload QR Image'.", "error");
+    }
+}
+
+async function stopStudentScanner() {
+    studentTorchOn = false;
+    byId("studentTorchBtn")?.classList.add("hidden");
+    if (studentScannerObj) {
+        try {
+            if (studentScannerObj.isScanning) await studentScannerObj.stop();
+            await studentScannerObj.clear();
+        } catch (e) {}
+        studentScannerObj = null;
+    }
+}
+
+async function scanQrFromFile(event, mode) {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    if (typeof Html5Qrcode === "undefined") {
+        return showToast("QR Scanner library not available.", "error");
+    }
+
+    const tempContainerId = mode === "admin" ? "adminReader" : "reader";
+    if (mode === "admin") await stopAdminScanner();
+    else await stopStudentScanner();
+
+    const fileScanner = new Html5Qrcode(tempContainerId);
+    try {
+        const decodedText = await fileScanner.scanFile(file, true);
+        await fileScanner.clear();
+        if (mode === "admin") handleDecodedAdminPayload(decodedText);
+        else handleDecodedStudentPayload(decodedText);
+    } catch (err) {
+        try { await fileScanner.clear(); } catch (e) {}
+        showToast("No readable QR code found in that photo. Try a clearer close-up.", "error");
+    } finally {
+        event.target.value = "";
+    }
+}
+
+function manualAdminCheckIn() {
+    const id = val("manualAdminStudentId");
+    if (!id) return showToast("Enter a Student ID first.", "warning");
+    try {
+        const res = recordAttendanceForStudent(id, "Manual Admin Check-In");
+        byId("manualAdminStudentId").value = "";
+        showToast(`Checked in ${res.student.name} (${res.status})!`, "success");
+    } catch (err) {
+        showToast(err.message, "warning");
+    }
+}
+
+function submitManualClassToken() {
+    const raw = val("manualClassTokenInput");
+    if (!raw) return showToast("Paste a valid session code or QR link.", "warning");
+    handleDecodedStudentPayload(raw);
+    byId("manualClassTokenInput").value = "";
+}
+
+/* ==================== STUDENT PERSONAL QR & CRUD ==================== */
+function renderMyQR() {
+    const s = getStudent(currentUser.id);
+    if (!s) return;
+    byId("myQRName").textContent = s.name;
+    byId("myQRID").textContent = `Student ID: ${s.id} • ${s.grade} - ${s.section}`;
+
+    const qrContainer = byId("studentQR");
+    qrContainer.innerHTML = "";
+
+    const baseUrl = getCleanAppBaseUrl();
+    const separator = baseUrl.includes("?") ? "&" : "?";
+    const badgeUrl = `${baseUrl}${separator}student=${encodeURIComponent(s.id)}`;
+
+    new QRCode(qrContainer, {
+        text: badgeUrl,
+        width: 210,
+        height: 210,
+        correctLevel: QRCode.CorrectLevel.M
+    });
+}
+
+function addStudent() {
+    const name = val("newName"), id = val("newID"), grade = val("newGrade"),
+          section = val("newSection"), password = val("newPassword");
+
+    if (!name || !id || !grade || !section || !password) {
+        return showToast("Fill out all student details.", "warning");
+    }
+    if (getStudent(id)) {
+        return showToast("Student ID already exists.", "error");
+    }
+
+    const newStudent = { name, id, grade, section, password, active: true, role: "student" };
+    students.push(newStudent);
+    saveData();
+    pushToGoogleSheet("upsertUser", newStudent);
+    logActivity("Added student: " + name);
+    ["newName", "newID", "newGrade", "newSection", "newPassword"].forEach(i => byId(i).value = "");
+    renderStudents();
+    showToast(`Added student ${name}!`, "success");
+}
+
+function renderStudents() {
+    const q = val("studentSearch").toLowerCase();
+    const filtered = students.filter(s => s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
+
+    byId("studentTable").innerHTML = filtered.map(s => `
+        <tr class="hover:bg-slate-50">
+            <td class="p-3 font-semibold">${escapeHTML(s.name)}</td>
+            <td class="p-3 font-mono text-xs">${escapeHTML(s.id)}</td>
+            <td class="p-3">${escapeHTML(s.grade)}</td>
+            <td class="p-3">${escapeHTML(s.section)}</td>
+            <td class="p-3">
+                <span class="px-2.5 py-1 rounded-full text-xs font-bold ${s.active !== false ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}">
+                    ${s.active !== false ? "Active" : "Disabled"}
+                </span>
+            </td>
+            <td class="p-3">
+                <div class="flex gap-1.5 flex-wrap">
+                    <button onclick="viewBadgeQR('${encodeURIComponent(s.id)}')" class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs min-h-0">View QR</button>
+                    <button onclick="deleteStudent('${encodeURIComponent(s.id)}')" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs min-h-0">Delete</button>
+                </div>
+            </td>
+        </tr>
+    `).join("") || `<tr><td colspan="6" class="p-6 text-center text-slate-400">No student records found.</td></tr>`;
+}
+
+function viewBadgeQR(encodedID) {
+    const s = getStudent(decodeURIComponent(encodedID));
+    if (!s) return;
+
+    byId("modalQrStudentName").textContent = s.name;
+    byId("modalQrStudentMeta").textContent = `${s.id} • ${s.grade} - ${s.section}`;
+    const box = byId("modalQrBox");
+    box.innerHTML = "";
+
+    const baseUrl = getCleanAppBaseUrl();
+    const separator = baseUrl.includes("?") ? "&" : "?";
+    const badgeUrl = `${baseUrl}${separator}student=${encodeURIComponent(s.id)}`;
+
+    new QRCode(box, {
+        text: badgeUrl,
+        width: 190,
+        height: 190,
+        correctLevel: QRCode.CorrectLevel.M
+    });
+
+    const modal = byId("qrPreviewModal");
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+}
+
+function deleteStudent(encodedID) {
+    const id = decodeURIComponent(encodedID);
+    const s = getStudent(id);
+    if (!s) return;
+
+    openCustomModal({
+        title: "Delete Student Account",
+        body: `Are you sure you want to delete ${s.name} (${s.id})?`,
+        confirmText: "Delete",
+        confirmClass: "bg-rose-600 hover:bg-rose-700",
+        onConfirm: () => {
+            students = students.filter(st => st.id !== id);
+            saveData();
+            pushToGoogleSheet("deleteUser", { id });
+            logActivity("Deleted student: " + s.name);
+            renderStudents();
+            showToast("Student deleted.", "info");
+        }
+    });
+}
+
+function addClass() {
+    const grade = val("classGrade"), section = val("classSection"), adviser = val("classAdviser"), schedule = val("classSchedule");
+    if (!grade || !section) return showToast("Enter Grade and Section.", "warning");
+    classes.push({ grade, section, adviser, schedule });
+    saveData();
+    ["classGrade", "classSection", "classAdviser", "classSchedule"].forEach(i => byId(i).value = "");
+    renderClasses();
+    showToast("Class section created!", "success");
+}
+
+function renderClasses() {
+    byId("classTable").innerHTML = classes.map((c, i) => `
+        <tr class="hover:bg-slate-50">
+            <td class="p-3 font-semibold">${escapeHTML(c.grade)}</td>
+            <td class="p-3">${escapeHTML(c.section)}</td>
+            <td class="p-3">${students.filter(s => s.grade === c.grade && s.section === c.section).length}</td>
+            <td class="p-3">${escapeHTML(c.adviser)}</td>
+            <td class="p-3">${escapeHTML(c.schedule)}</td>
+            <td class="p-3"><button onclick="deleteClass(${i})" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-xs min-h-0">Remove</button></td>
+        </tr>
+    `).join("") || `<tr><td colspan="6" class="p-6 text-center text-slate-400">No sections added yet.</td></tr>`;
+}
+
+function deleteClass(i) {
+    classes.splice(i, 1);
+    saveData();
+    renderClasses();
+    showToast("Section removed.", "info");
+}
+
+function statusBadgeHTML(status) {
+    const map = {
+        Present: "bg-emerald-100 text-emerald-800",
+        Late: "bg-amber-100 text-amber-800",
+        Absent: "bg-rose-100 text-rose-800",
+        Excused: "bg-blue-100 text-blue-800"
+    };
+    return `<span class="px-2.5 py-1 rounded-full text-xs font-bold ${map[status] || 'bg-slate-100 text-slate-700'}">${escapeHTML(status)}</span>`;
+}
+
+function renderDashboard() {
+    const todayLogs = attendance.filter(a => a.date === today());
+    const presentCount = todayLogs.filter(a => a.status === "Present").length;
+    const lateCount = todayLogs.filter(a => a.status === "Late").length;
+    const totalCount = students.length;
+    const absentCount = Math.max(0, totalCount - (presentCount + lateCount));
+
+    byId("totalStudents").textContent = totalCount;
+    byId("totalPresent").textContent = presentCount;
+    byId("totalLate").textContent = lateCount;
+    byId("totalAbsent").textContent = absentCount;
+    byId("attendancePercent").textContent = totalCount ? Math.round(((presentCount + lateCount) / totalCount) * 100) + "%" : "0%";
+
+    byId("recentActivities").innerHTML = attendance.slice(0, 8).map(a => `
+        <tr class="hover:bg-slate-50">
+            <td class="p-3 font-semibold">${escapeHTML(a.student)}</td>
+            <td class="p-3 font-mono text-xs">${escapeHTML(a.studentID)}</td>
+            <td class="p-3">${escapeHTML(a.date)}</td>
+            <td class="p-3">${escapeHTML(a.time)}</td>
+            <td class="p-3">${statusBadgeHTML(a.status)}</td>
+        </tr>
+    `).join("") || `<tr><td colspan="5" class="p-6 text-center text-slate-400">No attendance logged today.</td></tr>`;
+
+    if (typeof Chart !== "undefined" && byId("attendanceChart")) {
+        if (chartInstance) chartInstance.destroy();
+        chartInstance = new Chart(byId("attendanceChart"), {
+            type: "bar",
+            data: {
+                labels: ["Present", "Late", "Absent"],
+                datasets: [{
+                    label: "Students",
+                    data: [presentCount, lateCount, absentCount],
+                    backgroundColor: ["#10b981", "#f59e0b", "#ef4444"],
+                    borderRadius: 8
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } }
+            }
+        });
+    }
+}
+
+function renderLive() {
+    const todayList = attendance.filter(a => a.date === today());
+    if (byId("liveCountBadge")) byId("liveCountBadge").textContent = `${todayList.length} Today`;
+
+    byId("liveTable").innerHTML = todayList.map(a => `
+        <tr class="hover:bg-slate-50">
+            <td class="p-3 font-semibold">${escapeHTML(a.student)}</td>
+            <td class="p-3 font-mono text-xs">${escapeHTML(a.studentID)}</td>
+            <td class="p-3">${escapeHTML(a.grade)}</td>
+            <td class="p-3">${escapeHTML(a.section)}</td>
+            <td class="p-3">${escapeHTML(a.time)}</td>
+            <td class="p-3">${statusBadgeHTML(a.status)}</td>
+        </tr>
+    `).join("") || `<tr><td colspan="6" class="p-6 text-center text-slate-400">No live attendance activity today.</td></tr>`;
+}
+
+function renderRecords() {
+    const d = byId("recordDate").value || today();
+    const q = val("recordSearch").toLowerCase();
+
+    const filtered = attendance.filter(a => a.date === d && (a.student.toLowerCase().includes(q) || a.studentID.toLowerCase().includes(q)));
+    byId("recordTable").innerHTML = filtered.map(a => `
+        <tr class="hover:bg-slate-50">
+            <td class="p-3 font-semibold">${escapeHTML(a.student)}</td>
+            <td class="p-3 font-mono text-xs">${escapeHTML(a.studentID)}</td>
+            <td class="p-3">${escapeHTML(a.date)}</td>
+            <td class="p-3">${escapeHTML(a.time)}</td>
+            <td class="p-3">${statusBadgeHTML(a.status)}</td>
+            <td class="p-3 text-slate-500">${escapeHTML(a.remarks)}</td>
+            <td class="p-3"><button onclick="changeStatus('${encodeURIComponent(a.studentID)}','${a.date}')" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-xs min-h-0">Edit</button></td>
+        </tr>
+    `).join("") || `<tr><td colspan="7" class="p-6 text-center text-slate-400">No records found for this date.</td></tr>`;
+}
+
+function changeStatus(encodedID, dateStr) {
+    const id = decodeURIComponent(encodedID);
+    const rec = attendance.find(a => a.studentID === id && a.date === dateStr);
+    if (!rec) return;
+
+    openCustomModal({
+        title: `Update Status: ${rec.student}`,
+        body: `Select new attendance status for ${rec.date}:`,
+        confirmText: "Save Status",
+        extraHTML: `
+            <select id="modalStatusSelect" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50">
+                <option value="Present" ${rec.status === "Present" ? "selected" : ""}>Present</option>
+                <option value="Late" ${rec.status === "Late" ? "selected" : ""}>Late</option>
+                <option value="Absent" ${rec.status === "Absent" ? "selected" : ""}>Absent</option>
+                <option value="Excused" ${rec.status === "Excused" ? "selected" : ""}>Excused</option>
+            </select>
+        `,
+        onConfirm: () => {
+            const next = byId("modalStatusSelect")?.value;
+            if (next) {
+                rec.status = next;
+                saveData();
+                pushToGoogleSheet("updateAttendanceStatus", { studentID: id, date: dateStr, status: next });
+                logActivity(`Updated status for ${rec.student} (${dateStr}) to ${next}`);
+                renderRecords();
+                showToast(`Updated status to ${next}.`, "success");
+            }
+        }
+    });
+}
+
+function renderMonthly() {
+    const m = byId("monthFilter").value || today().slice(0, 7);
+    byId("monthlyTable").innerHTML = students.map(s => {
+        const list = attendance.filter(a => a.studentID === s.id && a.date.startsWith(m));
+        return `
+            <tr class="hover:bg-slate-50">
+                <td class="p-3 font-semibold">${escapeHTML(s.name)}</td>
+                <td class="p-3 font-mono text-xs">${escapeHTML(s.id)}</td>
+                <td class="p-3 font-bold text-emerald-700">${list.filter(a => a.status === "Present").length}</td>
+                <td class="p-3 font-bold text-amber-700">${list.filter(a => a.status === "Late").length}</td>
+                <td class="p-3 font-bold text-rose-700">${list.filter(a => a.status === "Absent").length}</td>
+                <td class="p-3 font-bold text-blue-700">${list.filter(a => a.status === "Excused").length}</td>
+            </tr>
+        `;
+    }).join("") || `<tr><td colspan="6" class="p-6 text-center text-slate-400">No student data available.</td></tr>`;
+}
+
+function renderReports() {
+    const t = val("reportType");
+    const d = byId("reportDate").value || today();
+    let res = attendance.slice();
+
+    if (t === "daily") res = res.filter(a => a.date === d);
+    if (t === "monthly") res = res.filter(a => a.date.startsWith(d.slice(0, 7)));
+    if (t === "late") res = res.filter(a => a.status === "Late");
+
+    byId("reportResults").innerHTML = `
+        <p class="text-sm font-bold text-slate-700 mb-3">Report Results (${res.length} Total Logs)</p>
+        <table class="w-full text-left border-collapse min-w-[480px]">
+            <thead>
+                <tr class="bg-slate-50 text-slate-500 text-xs uppercase">
+                    <th class="p-3">Name</th>
+                    <th class="p-3">ID</th>
+                    <th class="p-3">Date</th>
+                    <th class="p-3">Time</th>
+                    <th class="p-3">Status</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 text-sm">
+                ${res.map(a => `
+                    <tr>
+                        <td class="p-3 font-semibold">${escapeHTML(a.student)}</td>
+                        <td class="p-3 font-mono text-xs">${escapeHTML(a.studentID)}</td>
+                        <td class="p-3">${escapeHTML(a.date)}</td>
+                        <td class="p-3">${escapeHTML(a.time)}</td>
+                        <td class="p-3">${statusBadgeHTML(a.status)}</td>
+                    </tr>
+                `).join("") || `<tr><td colspan="5" class="p-6 text-center text-slate-400">No matching records.</td></tr>`}
+            </tbody>
+        </table>
+    `;
+}
+
+function renderLate() {
+    byId("lateTable").innerHTML = attendance.filter(a => a.status === "Late").map(a => `
+        <tr class="hover:bg-slate-50">
+            <td class="p-3 font-semibold">${escapeHTML(a.student)}</td>
+            <td class="p-3 font-mono text-xs">${escapeHTML(a.studentID)}</td>
+            <td class="p-3">${escapeHTML(a.date)}</td>
+            <td class="p-3 text-amber-700 font-semibold">${escapeHTML(a.time)}</td>
+        </tr>
+    `).join("") || `<tr><td colspan="4" class="p-6 text-center text-slate-400">No late students recorded.</td></tr>`;
+}
+
+function renderNotifications() {
+    byId("adminNotifications").innerHTML = notifications.filter(n => n.target === "admin").map(n => `
+        <div class="p-3.5 rounded-xl bg-blue-50/70 border-l-4 border-blue-600 text-sm">
+            <p class="font-medium text-slate-800">${escapeHTML(n.message)}</p>
+            <span class="text-xs text-slate-400">${n.date} • ${n.time}</span>
+        </div>
+    `).join("") || `<p class="text-sm text-slate-400 text-center py-4">No notifications.</p>`;
+}
+
+function renderStudentNotifications() {
+    byId("studentNotifications").innerHTML = notifications.filter(n => n.target === "student" && n.studentID === currentUser.id).map(n => `
+        <div class="p-3.5 rounded-xl bg-blue-50/70 border-l-4 border-blue-600 text-sm">
+            <p class="font-medium text-slate-800">${escapeHTML(n.message)}</p>
+            <span class="text-xs text-slate-400">${n.date} • ${n.time}</span>
+        </div>
+    `).join("") || `<p class="text-sm text-slate-400 text-center py-4">No notifications yet.</p>`;
+}
+
+function renderLogs() {
+    byId("logsTable").innerHTML = logs.map(l => `
+        <tr class="hover:bg-slate-50">
+            <td class="p-3">${escapeHTML(l.date)}</td>
+            <td class="p-3">${escapeHTML(l.time)}</td>
+            <td class="p-3">${escapeHTML(l.activity)}</td>
+            <td class="p-3 font-semibold">${escapeHTML(l.user)}</td>
+        </tr>
+    `).join("") || `<tr><td colspan="4" class="p-6 text-center text-slate-400">No activity logs yet.</td></tr>`;
+}
+
+function renderStudentHome() {
+    const list = attendance.filter(a => a.studentID === currentUser.id);
+    const p = list.filter(a => a.status === "Present").length;
+    const l = list.filter(a => a.status === "Late").length;
+    byId("studentWelcome").textContent = currentUser.name;
+    byId("myPresent").textContent = p;
+    byId("myLate").textContent = l;
+    byId("myPercentage").textContent = list.length ? Math.round(((p + l) / list.length) * 100) + "%" : "0%";
+
+    const todaysLog = list.find(a => a.date === today());
+    byId("myToday").textContent = todaysLog
+        ? `✅ Today: ${todaysLog.status} (${todaysLog.time})`
+        : "⏳ Not yet checked in today";
+}
+
+function renderMyRecords() {
+    byId("myRecordsTable").innerHTML = attendance.filter(a => a.studentID === currentUser.id).map(a => `
+        <tr class="hover:bg-slate-50">
+            <td class="p-3">${escapeHTML(a.date)}</td>
+            <td class="p-3">${escapeHTML(a.time)}</td>
+            <td class="p-3">${statusBadgeHTML(a.status)}</td>
+            <td class="p-3 text-slate-500">${escapeHTML(a.remarks)}</td>
+        </tr>
+    `).join("") || `<tr><td colspan="4" class="p-6 text-center text-slate-400">No attendance history found.</td></tr>`;
+}
+
+function renderProfile() {
+    const s = getStudent(currentUser.id);
+    if (!s) return;
+    byId("profileInfo").textContent = `ID: ${s.id} • ${s.grade} - ${s.section}`;
+    byId("profileName").value = s.name;
+}
+
+function updateProfile() {
+    const s = getStudent(currentUser.id);
+    const name = val("profileName");
+    if (s && name) {
+        s.name = name;
+        currentUser.name = name;
+        byId("currentUser").textContent = name;
+        saveData();
+        pushToGoogleSheet("upsertUser", s);
+        logActivity("Updated profile name: " + name);
+        showToast("Profile updated successfully!", "success");
+    }
+}
+
+function saveSettings() {
+    settings.presentTime = val("presentTime") || "07:30";
+    settings.lateTime = val("lateTime") || "07:45";
+    settings.schoolName = val("schoolName") || "Smart Academy";
+    if (byId("sidebarSchoolName")) byId("sidebarSchoolName").textContent = settings.schoolName;
+    saveData();
+    showToast("Settings saved!", "success");
+}
+
+function exportCSV(filename, rows) {
+    if (!rows.length) return showToast("No data available to export.", "warning");
+    const keys = Object.keys(rows[0]);
+    const csvContent = [keys.join(","), ...rows.map(r => keys.map(k => `"${String(r[k] || "").replace(/"/g, '""')}"`).join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    showToast(`Exported ${filename}`, "success");
+}
+
+function exportStudents() { exportCSV("students.csv", students); }
+function exportAttendance() { exportCSV("attendance.csv", attendance); }
+
+function backupData() {
+    const dump = { students, attendance, classes, logs, notifications, settings };
+    const blob = new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "attendance-backup-" + today() + ".json";
+    link.click();
+    showToast("Backup JSON downloaded.", "success");
+}
+
+function restoreData() {
+    const file = byId("restoreFile").files?.[0];
+    if (!file) return showToast("Please select a JSON backup file.", "warning");
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        try {
+            const dump = JSON.parse(e.target.result);
+            if (dump.students && dump.attendance) {
+                students = dump.students;
+                attendance = dump.attendance;
+                classes = dump.classes || [];
+                logs = dump.logs || [];
+                notifications = dump.notifications || [];
+                settings = dump.settings || settings;
+                saveData();
+                showToast("Backup restored! Reloading...", "success");
+                setTimeout(() => location.reload(), 900);
+            } else {
+                showToast("Invalid backup structure.", "error");
+            }
+        } catch (err) {
+            showToast("Could not parse JSON backup file.", "error");
+        }
+    };
+    reader.readAsText(file);
+}
+
+function updateClock() {
+    if (byId("clock")) byId("clock").textContent = new Date().toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    if (byId("recordDate")) byId("recordDate").value = today();
+    if (byId("reportDate")) byId("reportDate").value = today();
+    if (byId("monthFilter")) byId("monthFilter").value = today().slice(0, 7);
+    if (byId("presentTime")) byId("presentTime").value = settings.presentTime || "07:30";
+    if (byId("lateTime")) byId("lateTime").value = settings.lateTime || "07:45";
+    if (byId("schoolName")) byId("schoolName").value = settings.schoolName || "Smart Academy";
+    if (byId("sidebarSchoolName")) byId("sidebarSchoolName").textContent = settings.schoolName || "Smart Academy";
+    if (byId("appsScriptUrlInput")) byId("appsScriptUrlInput").value = getAppsScriptUrl();
+
+    if (!window.isSecureContext && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+        byId("insecureContextBanner")?.classList.remove("hidden");
+    }
+
+    ["loginID", "loginPassword"].forEach(id => {
+        byId(id)?.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") login();
+        });
+    });
+
+    handleUrlParamsOnLoad();
+    syncFromGoogleSheet(false);
+    setInterval(updateClock, 1000);
+    updateClock();
+});
+</script>
+</body>
+</html>
